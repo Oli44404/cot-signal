@@ -1,23 +1,32 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>COT-Signal EUR/USD</title><style>
-:root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:44rem;margin:0 auto;padding:1.25rem}
-.signal{font-size:4rem;font-weight:700;line-height:1.1;margin:.5rem 0}h2{margin-top:2.5rem}
-table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .25rem;border-bottom:1px solid #8886}
+<meta name="apple-mobile-web-app-title" content="EUR/USD Info"><title>EUR/USD Info</title><style>
+:root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:48rem;margin:0 auto;padding:1.25rem}
+h2{margin-top:2.5rem}.werte{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1.5rem;margin:1.5rem 0}
+.werte h2{margin:0;font-size:1rem}.gross{font-size:2.4rem;font-weight:700;line-height:1.2;margin:0;font-variant-numeric:tabular-nums}.werte p{margin:0}
+.breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
-<h1>COT-Signal EUR/USD</h1>
-<p id="alt" class="warn" hidden>Achtung: Diese Daten sind älter als 12 Tage. Der Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
-<p class="signal">Noch offen</p>
-<p>Kurse bis 15.05.2003, COT-Report Stand 16.12.2026.<br>Seite aktualisiert: 26.12.2026</p>
-<h2>Bedingungen heute</h2>
-<table><thead><tr><th scope="col">Bedingung</th><th scope="col">Wert</th><th scope="col">für Long</th><th scope="col">für Sell</th></tr></thead><tbody><tr><td>COT netto unter −100.000 / über +100.000</td><td>-80.294</td><td>nicht erfüllt</td><td>nicht erfüllt</td></tr></tbody></table>
-<p>Ein neues Signal entsteht, wenn alle drei am selben Tag erfüllt sind. Bis dahin bleibt das alte gültig.</p>
-<h2>Backtest</h2>
-<p class="warn">Die Kursdaten sind noch nicht vollständig geladen. Das aktuelle Signal steht deshalb noch nicht fest, und der Backtest reicht nur bis zum angegebenen Datum.</p>
-<p>Noch kein Ergebnis.</p>
-<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss, 1 Pip Kosten je Trade.</p>
-<p>Nicht enthalten: Swap und Margin sowie die Bedingung Open Interest (keine freie Datenquelle). Swap kann das Ergebnis deutlich verschlechtern. Verspätete Reports, etwa bei einem US-Shutdown, gelten im Test zu früh. Ein gutes Ergebnis in der Vergangenheit ist keine Garantie.</p>
-<h2>Signalwechsel</h2>
-<table><thead><tr><th scope="col">Datum</th><th scope="col">Signal</th><th scope="col">Marke</th><th scope="col">RSI</th><th scope="col">COT netto</th></tr></thead><tbody></tbody></table>
-<script>if(Date.now()-Date.parse("2026-12-16")>12*864e5)document.getElementById("alt").hidden=false</script>
+<h1>EUR/USD Info</h1>
+<p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
+<p id="alt" class="warn" hidden>Achtung: Die Daten sind veraltet. Ein Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
+<div class="werte">
+<section><h2>COT netto</h2><p class="gross">−83.079</p><p>zwischen −100.000 und +100.000<br>Stand 21.12.2026</p></section>
+<section><h2>Tages-RSI (14), ungefähr</h2><p class="gross">29</p><p>Grenzen: 30 und 70<br>Stand 24.12.2026</p></section>
+<section><h2>Nächste runde Marke</h2><p class="gross">1,0750</p><p>55 Pips vom EZB-Kurs 1,0695<br>Stand 24.12.2026</p></section>
+</div>
+<p>Der RSI beruht auf einem EZB-Kurs pro Tag. Er weicht vom Chart meist um 2 bis 3 Punkte ab, manchmal um 8 oder mehr. Vor einer Entscheidung also im Chart nachsehen.</p>
+<h2>Letzte COT-Reports</h2>
+<p>Großspekulanten (Non-Commercials) im Euro-Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−83.079</td><td>−2.785</td></tr><tr><td>16.12.2026</td><td>−80.294</td><td>−4.539</td></tr><tr><td>14.12.2026</td><td>−75.755</td><td>+6.761</td></tr><tr><td>08.12.2026</td><td>−82.516</td><td>+12.578</td></tr><tr><td>01.12.2026</td><td>−95.094</td><td>+27.810</td></tr><tr><td>24.11.2026</td><td>−122.904</td><td>+19.806</td></tr><tr><td>17.11.2026</td><td>−142.710</td><td>−6.314</td></tr><tr><td>10.11.2026</td><td>−136.396</td><td>+21.395</td></tr></tbody></table></div>
+<h2>Was der Test der Regeln ergab</h2>
+<p>Geprüft wurde mit Minutenkursen von 2003 bis zum 13.11.2026. Regel vom Zettel: COT über ±100.000, RSI über 70 oder unter 30 und eine runde Marke, alles am selben Tag.</p>
+<p class="warn"><strong>Ab 2022 gab es 5 Signale und kein Fehlsignal. Davor waren 7 von 11 Signalen Fehlsignale</strong>, der Kurs lief also mehr als 400 Pips dagegen.</p>
+<div class="breit"><table><thead><tr><th scope="col">Datum</th><th scope="col">Richtung</th><th scope="col">Gegenlauf</th><th scope="col"></th></tr></thead><tbody><tr><td>27.01.2026</td><td>Sell</td><td>3 Pips</td><td></td></tr><tr><td>27.06.2025</td><td>Sell</td><td>114 Pips</td><td></td></tr><tr><td>28.11.2023</td><td>Sell</td><td>136 Pips</td><td></td></tr><tr><td>18.07.2023</td><td>Sell</td><td>8 Pips</td><td></td></tr><tr><td>01.02.2023</td><td>Sell</td><td>14 Pips</td><td></td></tr><tr><td>01.12.2020</td><td>Sell</td><td>279 Pips</td><td></td></tr><tr><td>21.07.2020</td><td>Sell</td><td>817 Pips</td><td>Fehlsignal</td></tr><tr><td>15.01.2018</td><td>Sell</td><td>288 Pips</td><td></td></tr><tr><td>14.11.2016</td><td>Long</td><td>405 Pips</td><td>Fehlsignal</td></tr><tr><td>06.11.2015</td><td>Long</td><td>214 Pips</td><td></td></tr><tr><td>05.03.2015</td><td>Long</td><td>569 Pips</td><td>Fehlsignal</td></tr><tr><td>14.01.2015</td><td>Long</td><td>1.444 Pips</td><td>Fehlsignal</td></tr><tr><td>22.08.2014</td><td>Long</td><td>3.706 Pips</td><td>Fehlsignal</td></tr><tr><td>15.05.2012</td><td>Long</td><td>691 Pips</td><td>Fehlsignal</td></tr><tr><td>06.01.2012</td><td>Long</td><td>94 Pips</td><td></td></tr><tr><td>11.05.2010</td><td>Long</td><td>754 Pips</td><td>Fehlsignal</td></tr></tbody></table></div>
+<h2>Das Grid mit 80.000 € Start</h2>
+<p>Kontostand am Ende, je nach Regel und Startjahr:</p>
+<div class="breit"><table><thead><tr><th scope="col">Regel</th><th scope="col">ab 2003</th><th scope="col">nur ab 2022</th></tr></thead><tbody><tr><td>Zettel: COT ±100.000, RSI 70/30, Marke</td><td>63.876 €</td><td>79.699 €</td></tr><tr><td>Nur COT ±120.000</td><td>64.613 €</td><td>72.268 €</td></tr><tr><td>Nur COT ±80.000</td><td>leer 12/2016</td><td>66.060 €</td></tr><tr><td>8-Wochen-Durchschnitt</td><td>leer 11/2007</td><td>134.530 €</td></tr><tr><td>3-Wochen-Durchschnitt</td><td>leer 10/2007</td><td>leer 09/2022</td></tr><tr><td>Änderung zur Vorwoche</td><td>leer 10/2007</td><td>leer 09/2022</td></tr></tbody></table></div>
+<p>Mit der Regel vom Zettel lag der größte Zwischenverlust bei <strong>61.250 €</strong> (ab 2003) und 21.065 € (ab 2022).</p>
+<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss, 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>
+<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurs der Europäischen Zentralbank (EZB), RSI und Abstand selbst berechnet. Test: Kurse von HistData.com. Seite aktualisiert: 26.12.2026</small></p>
+<script>if(Date.now()-Date.parse("2026-12-21")>14*864e5||Date.now()-Date.parse("2026-12-24")>6*864e5)document.getElementById("alt").hidden=false</script>
 </body></html>

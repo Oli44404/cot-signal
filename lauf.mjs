@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// grenze: eigene COT-Regel fuer die Signale (siehe fortschreiben), sonst ±80.000. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
+// grenze: COT-Grundgrenze der Signalregel (siehe fortschreiben). 60.000 bei EUR/USD, sonst im Verhaeltnis der ueblichen COT-Groesse (90-%-Wert von |COT| 2003 bis 2026), auf 1.000 gerundet. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
 export const PAARE = [
   { paar: 'EUR/USD', code: '099741', name: 'Euro', kurs: e => e.USD, grenze: 60000 },
-  { paar: 'GBP/USD', code: '096742', name: 'Britisches Pfund', kurs: e => e.USD / e.GBP },
-  { paar: 'USD/JPY', code: '097741', name: 'Japanischer Yen', kurs: e => e.JPY / e.USD, umgekehrt: true, pip: 0.01 },
-  { paar: 'USD/CHF', code: '092741', name: 'Schweizer Franken', kurs: e => e.CHF / e.USD, umgekehrt: true },
-  { paar: 'USD/CAD', code: '090741', name: 'Kanadischer Dollar', kurs: e => e.CAD / e.USD, umgekehrt: true },
-  { paar: 'AUD/USD', code: '232741', name: 'Australischer Dollar', kurs: e => e.USD / e.AUD },
-  { paar: 'NZD/USD', code: '112741', name: 'Neuseeland-Dollar', kurs: e => e.USD / e.NZD },
+  { paar: 'GBP/USD', code: '096742', name: 'Britisches Pfund', kurs: e => e.USD / e.GBP, grenze: 28000 },
+  { paar: 'USD/JPY', code: '097741', name: 'Japanischer Yen', kurs: e => e.JPY / e.USD, umgekehrt: true, pip: 0.01, grenze: 46000 },
+  { paar: 'USD/CHF', code: '092741', name: 'Schweizer Franken', kurs: e => e.CHF / e.USD, umgekehrt: true, grenze: 15000 },
+  { paar: 'USD/CAD', code: '090741', name: 'Kanadischer Dollar', kurs: e => e.CAD / e.USD, umgekehrt: true, grenze: 31000 },
+  { paar: 'AUD/USD', code: '232741', name: 'Australischer Dollar', kurs: e => e.USD / e.AUD, grenze: 31000 },
+  { paar: 'NZD/USD', code: '112741', name: 'Neuseeland-Dollar', kurs: e => e.USD / e.NZD, grenze: 11000 },
 ];
 const WAEHRUNGEN = ['USD', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
 
@@ -119,16 +119,17 @@ export function tageskurse(json) {
 }
 
 // Prueft jeden fertigen Tag seit der letzten Pruefung. Regel: COT, RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
-// COT: ±80.000. EUR/USD: Long unter -60.000 im unteren Fuenftel der 3-Jahres-Lage. Sell ueber +100.000 oder am 12-Monats-Hoch der EZB-Kurse,
-// wenn COT ab +60.000 im oberen Fuenftel liegt oder von ueber +80.000 (letzte 26 Reports) auf unter ein Drittel gefallen ist.
+// COT am Beispiel EUR/USD: Long unter -60.000 im unteren Fuenftel der 3-Jahres-Lage. Sell ueber +100.000 oder am 12-Monats-Hoch der EZB-Kurse,
+// wenn COT ab +60.000 im oberen Fuenftel liegt oder von ueber +80.000 (letzte 26 Reports) auf unter ein Drittel gefallen ist. Andere Paare: grenzen(p).
+const grenzen = p => ({ g: p.grenze, sofort: Math.round(p.grenze / 600) * 1000, hoch: Math.round(p.grenze / 750) * 1000 });
 export function fortschreiben(p, stand, reports, kurse, heute, verlauf) {
   const jahreshoch = d => {
     const von = new Date(Date.parse(d) - 365 * 864e5).toISOString().slice(0, 10), f = verlauf.filter(e => e.datum >= von && e.datum < d).map(p.kurs);
     if (f.length < 200) throw Error('zu wenige EZB-Kurse vor ' + d);
     return Math.max(...f);
   };
-  const l = stand.signale[p.paar], g = p.grenze ?? 80000, schritt = 250 * (p.pip ?? 0.0001), stellen = p.pip ? 3 : 5, tag = d => Date.parse(d) / 864e5;
-  const berichte = reports.filter(wochenbericht).map(r => ({ ...r, ab: tag(r.datum) + 7 - new Date(r.datum).getUTCDay() })); // gilt ab dem Sonntag nach dem Stichtag
+  const l = stand.signale[p.paar], { g, sofort, hoch } = grenzen(p), schritt = 250 * (p.pip ?? 0.0001), stellen = p.pip ? 3 : 5, tag = d => Date.parse(d) / 864e5;
+  const berichte = reports.filter(wochenbericht).map(r => ({ datum: r.datum, netto: p.umgekehrt ? -r.netto : r.netto, ab: tag(r.datum) + 7 - new Date(r.datum).getUTCDay() })); // gilt ab dem Sonntag nach dem Stichtag
   let auf = 0, ab = 0;
   kurse.forEach((k, i) => { // RSI(14) nach Wilder
     if (i) { const x = k.c - kurse[i - 1].c, n = Math.min(i, 14); auf += (Math.max(x, 0) - auf) / n; ab += (Math.max(-x, 0) - ab) / n; }
@@ -139,13 +140,13 @@ export function fortschreiben(p, stand, reports, kurse, heute, verlauf) {
     if (offen && k.h > offen.hoch[1]) offen.hoch = [k.datum, k.h];
     stand.geprueftBis[p.paar] = k.datum;
     if (!r || tag(k.datum) - tag(r.datum) > 28 || marke < k.l - 1e-9) return;
-    const netto = p.umgekehrt ? -r.netto : r.netto, fuenftel = () => lage(berichte.slice(0, n + 1));
-    const gefallen = () => { const max = Math.max(...berichte.slice(Math.max(0, n - 25), n + 1).map(r => r.netto)); return max > 80000 && netto < max / 3; };
-    const sell = () => p.grenze ? netto > 100000 || (netto > g && fuenftel() >= 80 || gefallen()) && k.h >= jahreshoch(k.datum) : netto > g, long = () => netto < -g && (!p.grenze || fuenftel() <= 20);
+    const netto = r.netto, fuenftel = () => lage(berichte.slice(0, n + 1));
+    const gefallen = () => { const max = Math.max(...berichte.slice(Math.max(0, n - 25), n + 1).map(r => r.netto)); return max > hoch && netto < max / 3; };
+    const sell = () => netto > sofort || (netto > g && fuenftel() >= 80 || gefallen()) && k.h >= jahreshoch(k.datum), long = () => netto < -g && fuenftel() <= 20;
     const dir = rsi > 70 && sell() ? -1 : rsi < 30 && long() ? 1 : 0;
     if (!dir || dir === offen?.dir) return;
     if (offen) offen.bis = k.datum;
-    l.push({ datum: k.datum, dir, kurs: k.c, rsi: +rsi.toFixed(1), netto: r.netto, marke: +marke.toFixed(stellen), tief: [k.datum, k.l], hoch: [k.datum, k.h], bis: null });
+    l.push({ datum: k.datum, dir, kurs: k.c, rsi: +rsi.toFixed(1), netto: p.umgekehrt ? -netto : netto, marke: +marke.toFixed(stellen), tief: [k.datum, k.l], hoch: [k.datum, k.h], bis: null });
     console.log('Neues Signal', p.paar, l.at(-1));
   });
 }
@@ -184,16 +185,17 @@ function signalteil(p, verlauf, stand) {
   const bis = stand.geprueftBis[p.paar], pruefung = `Signale geprüft bis ${de(bis)}. ${!stand.auto ? 'Neue kommen nicht automatisch dazu.' : Date.now() - Date.parse(bis) > 6 * 864e5 ? '<strong>Achtung: Die automatische Prüfung ist gerade ausgefallen.</strong>' : 'Neue Signale kommen automatisch dazu, meist am nächsten Morgen.'}`;
   const l = nachgetragen(stand, p, verlauf), n = p.pip ? 2 : 4, punkt = ([d, k, ezb]) => `${de(d)}<br>${komma(k, n)}${ezb ? '*' : ''}`;
   if (!l.length) return `<h2>Signale seit 2003: ${p.paar}</h2><div class="verlauf"></div><p>Bei diesem Paar gab es bisher kein Signal: COT, RSI und runde Marke passten nie am selben Tag. ${pruefung}</p>`;
+  const { g, sofort, hoch } = grenzen(p), ueber = x => `über +${zahl(x)}`, unter = x => `unter −${zahl(x)}`, [plus, minus] = p.umgekehrt ? [unter, ueber] : [ueber, unter]; // umgekehrt: Vorzeichen wie im COT-Report
   const gegen = x => Math.round((x.dir > 0 ? x.kurs - x.tief[1] : x.hoch[1] - x.kurs) / (p.pip ?? 0.0001)), schlimm = l.reduce((a, b) => gegen(b) > gegen(a) ? b : a);
   return `<h2>Signale seit 2003: ${p.paar}</h2>
 <p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
 <div class="verlauf"></div>
 ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
-<p>Regel: ${p.grenze ? 'COT passend (siehe unten)' : 'COT über +80.000 oder unter −80.000'}, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
-${p.grenze ? `<ul><li><strong>Long:</strong> COT unter −60.000 und im unteren Fünftel der letzten 3 Jahre.</li>
-<li><strong>Sell:</strong> COT über +100.000.</li>
-<li><strong>Sell am 12-Monats-Hoch</strong> (gemessen an den EZB-Kursen): COT über +60.000 und im oberen Fünftel der letzten 3 Jahre. Oder der COT lag in den letzten 26 Wochen über +80.000 und ist auf unter ein Drittel davon gefallen.</li></ul>
-<p>Diese COT-Regel wurde nachträglich so gewählt, dass sie zu den bekannten Hochs und Tiefs passt. Ob sie in Zukunft auch passt, ist offen. Auf dem Blatt stehen ±80.000 bis ±100.000.</p>` : ''}
+<p>Regel: COT passend (siehe unten), Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
+<ul><li><strong>Long:</strong> COT ${minus(g)} und im ${p.umgekehrt ? 'oberen' : 'unteren'} Fünftel der letzten 3 Jahre.</li>
+<li><strong>Sell:</strong> COT ${plus(sofort)}.</li>
+<li><strong>Sell am 12-Monats-Hoch</strong> (gemessen an den EZB-Kursen): COT ${plus(g)} und im ${p.umgekehrt ? 'unteren' : 'oberen'} Fünftel der letzten 3 Jahre. Oder der COT lag in den letzten 26 Wochen ${plus(hoch)} und ist auf unter ein Drittel davon zurückgegangen.</li></ul>
+<p>${p.paar === 'EUR/USD' ? 'Diese COT-Regel wurde nachträglich so gewählt, dass sie zu den bekannten Hochs und Tiefs passt.' : 'Das ist die Regel von EUR/USD. Nur die Grenzen sind umgerechnet, weil in diesem Markt meist weniger Kontrakte gehandelt werden. Sie wurde für dieses Paar nicht einzeln angepasst. <strong>Im Grid-Test mit geschätztem Swap brachte sie bei diesem Paar Verlust.</strong>'} Ob sie in Zukunft auch passt, ist offen. Auf dem Blatt stehen ±80.000 bis ±100.000.</p>
 <p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung.</p>
 <p>${pruefung}</p>`;
 }
@@ -207,7 +209,7 @@ function abschnitt(p, cot, verlauf, zinsen, stand) {
   const ezb = verlauf.at(-1);
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
   const seite = (p.umgekehrt ? -r.netto : r.netto) > 0 ? 'Short-Grid' : 'Long-Grid', betrag = Math.abs(r.netto);
-  const cotStand = [...(p.grenze ? [p.grenze] : []), 80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>') + (p.grenze && reports.filter(wochenbericht).length >= 150 ? `<br>Lage in 3 Jahren: <strong>${Math.round(lage(reports.filter(wochenbericht)))} %</strong> (Long bis 20 %, Sell ab 80 %)` : '');
+  const cotStand = [p.grenze, 80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>') + (reports.filter(wochenbericht).length >= 150 ? `<br>Lage in 3 Jahren: <strong>${Math.round(lage(reports.filter(wochenbericht)))} %</strong> (${p.umgekehrt ? 'Sell bis 20 %, Long ab 80 %' : 'Long bis 20 %, Sell ab 80 %'})` : '');
   const linie = n => { const a = schnitt(reports, n), b = schnitt(reports, n, 1); return [`${n}-Wochen-Durchschnitt`, zahl(a), a > b ? 'steigt' : a < b ? 'fällt' : 'gleich']; };
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
 ${signalteil(p, verlauf, stand)}
@@ -234,7 +236,8 @@ const UPDATE = `<details><summary><strong>Update vom 26.12.2026:</strong> Was is
 <li>EUR/USD hat eine neue COT-Regel: Signale sind schon ab ±60.000 möglich, aber nur, wenn der COT auch im Vergleich zu den letzten 3 Jahren sehr hoch oder sehr niedrig ist. Die genaue Regel steht unter der Tabelle.</li>
 <li>Neu bei EUR/USD sind zum Beispiel das Sell vom 27.04.2011 und das Long vom 14.01.2015. Das letzte Long ist vom 05.10.2026.</li>
 <li>Das Sell vom 28.09.2007 kommt bei EUR/USD jetzt später: am 27.02.2008 bei 1,5118 statt 1,4270.</li>
-<li>Bei den anderen Paaren bleibt die Grenze bei ±80.000.</li></ul></details>`;
+<li>Diese Regel gilt jetzt für alle sieben Paare. Die Grenzen sind an die Größe des jeweiligen Marktes angepasst, zum Beispiel ±28.000 bei GBP/USD und ±15.000 bei USD/CHF.</li>
+<li>Dadurch haben sich bei allen Paaren außer EUR/USD die Signale geändert. USD/CHF und NZD/USD haben zum ersten Mal welche.</li></ul></details>`;
 
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
 export function seite(cot, verlauf, zinsen = [], stand = ANFANG) {

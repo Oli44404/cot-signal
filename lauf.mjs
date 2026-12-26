@@ -40,6 +40,13 @@ export function ezbKurse(csv) { // letzter Tag, an dem alle Waehrungen da sind
   return { datum, ...tage[datum] };
 }
 
+// Betrag, den nur jede vierte Woche der letzten 5 Jahre (260 Reports) uebertraf; dieselbe Formel wie im Test (paare.mjs).
+// Seit Mitte Dezember 2026 gibt es zwei Reports je Woche, hier zaehlt nur der mit Stand Mittwoch.
+export function angepassteGrenze(reports) {
+  const b = reports.filter(r => r.datum < '2026-12-14' || new Date(r.datum).getUTCDay() === 3).slice(-261, -1).map(r => Math.abs(r.netto)).sort((x, y) => x - y);
+  return b[Math.floor(b.length * .75)];
+}
+
 async function hole(url) {
   for (let v = 1; ; v++) {
     try {
@@ -56,8 +63,8 @@ async function hole(url) {
 
 async function ladeCot() {
   const jahr = new Date().getUTCFullYear(), alle = [];
-  for (const j of [jahr - 1, jahr]) {
-    const zip = await hole(`https://www.cftc.gov/files/dea/history/deacot${j}.zip`);
+  const zips = await Promise.all([6, 5, 4, 3, 2, 1, 0].map(v => hole(`https://www.cftc.gov/files/dea/history/deacot${jahr - v}.zip`)));
+  for (const zip of zips) {
     if (!zip) continue; // Anfang Januar gibt es die neue Jahresdatei noch nicht
     fs.writeFileSync('cot.zip', zip);
     const [prog, arg] = process.platform === 'win32' ? ['C:/Windows/System32/tar.exe', '-xOf'] : ['unzip', '-p'];
@@ -65,7 +72,7 @@ async function ladeCot() {
   }
   alle.sort((a, b) => a.datum < b.datum ? -1 : 1);
   const cot = Object.fromEntries(PAARE.map(p => [p.code, alle.filter(r => r.code === p.code)]));
-  for (const p of PAARE) if (cot[p.code].length < 9) throw Error('Zu wenige COT-Reports fuer ' + p.paar);
+  for (const p of PAARE) if (cot[p.code].length < 261) throw Error('Zu wenige COT-Reports fuer ' + p.paar);
   return cot;
 }
 
@@ -80,34 +87,44 @@ const de = d => d.split('-').reverse().join('.'), zahl = x => (x < 0 ? '−' : '
 const komma = (x, n) => x.toFixed(n).replace('.', ',');
 const tabelle = (kopf, zeilen) => `<div class="breit"><table><thead><tr>${kopf.map(k => `<th scope="col">${k}</th>`).join('')}</tr></thead><tbody>${zeilen.map(z => `<tr>${z.map(f => `<td>${f}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-// Einmalig gerechnet am 26.12.2026 mit Minutenkursen von HistData.com, 01/2003 bis 13.11.2026
-const FRUEHER = [['27.01.2026', 'Sell', 3], ['27.06.2025', 'Sell', 114], ['28.11.2023', 'Sell', 136], ['18.07.2023', 'Sell', 8], ['01.02.2023', 'Sell', 14], ['01.12.2020', 'Sell', 279],
-  ['21.07.2020', 'Sell', 817], ['15.01.2018', 'Sell', 288], ['14.11.2016', 'Long', 405], ['06.11.2015', 'Long', 214], ['05.03.2015', 'Long', 569], ['14.01.2015', 'Long', 1444],
-  ['22.08.2014', 'Long', 3706], ['15.05.2012', 'Long', 691], ['06.01.2012', 'Long', 94], ['11.05.2010', 'Long', 754]];
+// Einmalig gerechnet am 26.12.2026 mit Minutenkursen von HistData.com bis 13.11.2026 (paare.mjs)
+const TESTS = JSON.parse(fs.readFileSync(new URL('ergebnisse.json', import.meta.url)));
 const REGELN = [['Zettel: COT ±100.000, RSI 70/30, Marke', '63.876 €', '79.699 €'], ['Nur COT ±120.000', '64.613 €', '72.268 €'], ['Nur COT ±80.000', 'leer 12/2016', '66.060 €'],
   ['8-Wochen-Durchschnitt', 'leer 11/2007', '134.530 €'], ['3-Wochen-Durchschnitt', 'leer 10/2007', 'leer 09/2022'], ['Änderung zur Vorwoche', 'leer 10/2007', 'leer 09/2022']];
 const GRENZEN = [['keine', '63.876 €', '61.250 €', '–'], ['2.500 €', '56.120 €', '33.307 €', '29-mal'], ['5.000 €', '56.269 €', '37.919 €', '20-mal'], ['10.000 €', '102.568 €', '37.645 €', '10-mal'],
   ['12.000 €', '72.909 €', '49.243 €', '9-mal'], ['20.000 €', '86.422 €', '46.578 €', '4-mal'], ['30.000 €', '65.782 €', '68.932 €', '2-mal']];
 
-const TESTTEIL = () => `<h2>Was der Test der Regeln für EUR/USD ergab</h2>
-<p>Geprüft wurde mit Minutenkursen von 2003 bis zum 13.11.2026. Regel vom Zettel: COT über ±100.000, RSI über 70 oder unter 30 und eine runde Marke, alles am selben Tag.</p>
-<p class="warn"><strong>Ab 2022 gab es 5 Signale und kein Fehlsignal. Davor waren 7 von 11 Signalen Fehlsignale</strong>, der Kurs lief also mehr als 400 Pips dagegen.</p>
-${tabelle(['Datum', 'Richtung', 'Gegenlauf', ''], FRUEHER.map(([d, s, p]) => [d, s, zahl(p) + ' Pips', p > 400 ? 'Fehlsignal' : '']))}
-<h2>Das Grid mit 80.000 € Start</h2>
-<p>Kontostand am Ende, je nach Regel und Startjahr:</p>
+const euro = x => zahl(x) + ' €', signaltabelle = l => tabelle(['Datum', 'Richtung', 'Gegenlauf', ''], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? 'Long' : 'Sell', zahl(x.gegen) + ' Pips', x.gegen > 400 ? 'Fehlsignal' : x.ziel ? '' : 'noch offen']));
+const bilanz = l => { const f = l.filter(x => x.gegen > 400).length; return `${l.length} ${l.length === 1 ? 'Signal' : 'Signale'}, davon <strong>${f} ${f === 1 ? 'Fehlsignal' : 'Fehlsignale'}</strong>`; };
+const EUR_EXTRA = () => `<h2>Weitere Regeln für EUR/USD</h2>
+<p>Kontostand am Ende ohne Verlustgrenze, je nach Regel und Startjahr:</p>
 ${tabelle(['Regel', 'ab 2003', 'nur ab 2022'], REGELN)}
-<p>Mit der Regel vom Zettel lag der größte Zwischenverlust bei <strong>61.250 €</strong> (ab 2003) und 21.065 € (ab 2022).</p>
-<h2>Das Grid mit Verlustgrenze</h2>
-<p>Regel vom Zettel ab 2003. Sind alle offenen Trades zusammen so weit im Minus, wird alles geschlossen und auf das nächste Signal gewartet.</p>
+<h2>Verlustgrenze genauer (EUR/USD)</h2>
+<p>Regel vom Zettel ab 2003.</p>
 ${tabelle(['Grenze', 'Kontostand am Ende', 'Größter Zwischenverlust', 'Ausgelöst'], GRENZEN)}
-<p class="warn"><strong>Auch die beste Grenze macht das Grid nicht sicher.</strong> Bei 10.000 € fehlten zwischendurch fast 38.000 €. Schon bei 12.000 € statt 10.000 € wird das Ergebnis viel schlechter, das spricht für Glück. Der Gewinn entspricht etwa 1,5 % pro Jahr, und der Swap geht davon noch ab.</p>
+<p class="warn"><strong>Auch die beste Grenze macht das Grid nicht sicher.</strong> Bei 10.000 € fehlten zwischendurch fast 38.000 €. Schon bei 12.000 € statt 10.000 € wird das Ergebnis viel schlechter, das spricht für Glück. Der Gewinn entspricht etwa 1,5 % pro Jahr, und der Swap geht davon noch ab.</p>`;
+
+function testteil(paar) {
+  const t = TESTS[paar], { zettel, angepasst } = t.regeln, ende = b => b.leer ? 'leer ' + b.leer.slice(5, 7) + '/' + b.leer.slice(0, 4) : euro(b.ende);
+  const grid = (name, r) => r.signale.length ? r.grid.ab2003.map((b, i) => [name, b.grenze ? euro(b.grenze) : 'keine', ende(b), euro(b.rueckgang), ende(r.grid.ab2022[i])]) : [];
+  return `<h2>Was der Test für ${paar} ergab</h2>
+<p>Geprüft wurde mit Minutenkursen vom ${de(t.kerzenVon)} bis zum ${de(t.kerzenBis)}. Ein Signal entsteht, wenn der COT-Wert über der Grenze liegt, der RSI über 70 oder unter 30 steht und eine runde Marke berührt wird, alles am selben Tag. Fehlsignal heißt: Der Kurs lief mehr als 400 Pips dagegen.</p>
+<div class="warn"><p><strong>Zettel (±100.000):</strong> ${zettel.signale.length ? bilanz(zettel.signale) + '.' : 'kein einziges Signal. Die Regel passt nicht zu diesem Paar.'}</p>
+<p><strong>Angepasste Grenze:</strong> ${bilanz(angepasst.signale)}.</p></div>
+${zettel.signale.length ? '<h3>Frühere Signale: Zettel</h3>' + signaltabelle(zettel.signale) : ''}
+<details><summary>Frühere Signale mit angepasster Grenze (${angepasst.signale.length})</summary>${signaltabelle(angepasst.signale)}</details>
+<h2>Das Grid mit 80.000 € Start: ${paar}</h2>
+<p>Verlustgrenze heißt: Sind alle offenen Trades zusammen so weit im Minus, wird alles geschlossen und auf das nächste Signal gewartet.</p>
+${tabelle(['Regel', 'Verlustgrenze', 'Ende (ganzer Zeitraum)', 'Größter Zwischenverlust', 'Ende (nur ab 2022)'], [...grid('Zettel', zettel), ...grid('Angepasst', angepasst)])}
+${paar === 'EUR/USD' ? EUR_EXTRA() : ''}
 <p>Vor echtem Geld länger im Demokonto testen, mit den Swap-Kosten des eigenen Brokers.</p>
 <h2>Annahmen im Test</h2>
-<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss (außer in der Tabelle mit Verlustgrenze), 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>`;
+<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Die angepasste Grenze ist der Wert, den nur jede vierte Woche der fünf Jahre davor übertraf. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>`;
+}
 
 function abschnitt(p, cot, ezb) {
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
-  const lage = p.paar !== 'EUR/USD' ? '' : (r.netto > 100000 ? 'über +100.000' : r.netto < -100000 ? 'unter −100.000' : 'zwischen −100.000 und +100.000') + '<br>';
+  const lage = [['Zettel', 100000], ['Angepasst', angepassteGrenze(reports)]].map(([n, g]) => `${n} ±${zahl(g)}: ${Math.abs(r.netto) > g ? 'überschritten' : 'nicht erreicht'}<br>`).join('');
   const werte = reports.map(x => x.netto);
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
 <div class="werte">
@@ -119,7 +136,7 @@ ${p.umgekehrt ? `<p class="warn">Hier ist es umgekehrt: Der COT-Wert gilt für d
 <h2>Letzte COT-Reports: ${p.name}</h2>
 <p>Großspekulanten (Non-Commercials) im Future</p>
 ${tabelle(['Stand', 'Netto', 'Änderung'], reports.slice(-8).reverse().map((x, i) => { const v = reports.at(-2 - i); return [de(x.datum), zahl(x.netto), (x.netto > v.netto ? '+' : '') + zahl(x.netto - v.netto)]; }))}
-${p.paar === 'EUR/USD' ? TESTTEIL() : '<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>'}
+${testteil(p.paar)}
 </section>`;
 }
 
@@ -132,9 +149,9 @@ h2{margin-top:2.5rem}.werte{display:grid;grid-template-columns:repeat(auto-fit,m
 .werte h2{margin:0;font-size:1rem}.gross{font-size:2.4rem;font-weight:700;line-height:1.2;margin:0;font-variant-numeric:tabular-nums}.werte p{margin:0}
 .breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
 select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
-.warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
+summary{font-weight:700;padding:.75rem 0;cursor:pointer}.warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>Forex Info</h1>
-<p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
+<p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst. Beim Wechsel des Währungspaars stellen sich Chart, COT-Grenze und Testergebnisse mit um.</p>
 <p id="alt" class="warn" hidden>Achtung: Die COT-Daten oder EZB-Kurse sind veraltet. Ein Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>

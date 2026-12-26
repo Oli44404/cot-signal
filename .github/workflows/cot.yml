@@ -1,0 +1,44 @@
+name: COT-Signal
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 22 * * 5" # Freitag nach dem Report
+    - cron: "17 6 * * 6" # Nachlauf, falls die Archivdatei spaeter kommt
+    - cron: "17 6 * * 2" # verschobene Reports nach Feiertagen
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: cot
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment:
+      name: github-pages
+      url: ${{ steps.seite.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: kurse
+          key: kurse-${{ github.run_id }}
+          restore-keys: kurse-
+      - run: node test.mjs
+      - run: node lauf.mjs
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: kurse
+          key: kurse-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: seite
+      - id: seite
+        uses: actions/deploy-pages@v4
+      # Der Commit haelt den Zeitplan aktiv: GitHub schaltet ihn nach 60 Tagen ohne Aenderung ab.
+      - run: |
+          git config user.name cot-bot
+          git config user.email cot-bot@users.noreply.github.com
+          git add seite
+          git diff --cached --quiet || { git commit -m "Seite aktualisiert"; git push; }

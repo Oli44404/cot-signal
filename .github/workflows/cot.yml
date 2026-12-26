@@ -2,9 +2,8 @@ name: COT-Signal
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 22 * * 5" # Freitag nach dem Report
-    - cron: "17 6 * * 6" # Nachlauf, falls die Archivdatei spaeter kommt
-    - cron: "17 6 * * 2" # verschobene Reports nach Feiertagen
+    - cron: "17 6 * * 2-6" # RSI und Marke koennen an jedem Handelstag ausloesen
+    - cron: "17 22 * * 5" # Freitag nach dem COT-Report
 permissions:
   contents: write
   pages: write

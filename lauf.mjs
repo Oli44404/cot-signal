@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// grenze: COT-Grenze fuer die Signale, sonst 80.000. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
+// grenze: eigene COT-Regel fuer die Signale (siehe richtung), sonst ±80.000. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
 export const PAARE = [
   { paar: 'EUR/USD', code: '099741', name: 'Euro', kurs: e => e.USD, grenze: 60000 },
   { paar: 'GBP/USD', code: '096742', name: 'Britisches Pfund', kurs: e => e.USD / e.GBP },
@@ -47,6 +47,13 @@ export function schnitt(reports, n, v = 0) {
   return w.slice(w.length - v - n, w.length - v).reduce((a, r) => a + r.netto, 0) / n;
 }
 
+// COT-Lage: wo der letzte Report zwischen Tief (0) und Hoch (100) der letzten 3 Jahre liegt
+export function lage(berichte) {
+  const f = berichte.slice(-156).map(r => r.netto), min = Math.min(...f), max = Math.max(...f);
+  if (f.length < 150) throw Error('zu wenige COT-Reports fuer 3 Jahre');
+  return max > min ? 100 * (f.at(-1) - min) / (max - min) : 50;
+}
+
 async function hole(url) {
   for (let v = 1; ; v++) {
     try {
@@ -63,7 +70,7 @@ async function hole(url) {
 
 async function ladeCot() {
   const jahr = new Date().getUTCFullYear(), alle = [];
-  const zips = await Promise.all([1, 0].map(v => hole(`https://www.cftc.gov/files/dea/history/deacot${jahr - v}.zip`)));
+  const zips = await Promise.all([3, 2, 1, 0].map(v => hole(`https://www.cftc.gov/files/dea/history/deacot${jahr - v}.zip`)));
   for (const zip of zips) {
     if (!zip) continue; // Anfang Januar gibt es die neue Jahresdatei noch nicht
     fs.writeFileSync('cot.zip', zip);
@@ -111,8 +118,14 @@ export function tageskurse(json) {
   }).filter(k => new Date(k.datum).getUTCDay() % 6).sort((a, b) => a.datum < b.datum ? -1 : 1);
 }
 
-// Prueft jeden fertigen Tag seit der letzten Pruefung. Gleiche Regel wie wechsel.mjs: COT ±80.000 (EUR/USD ±60.000), RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
-export function fortschreiben(p, stand, reports, kurse, heute) {
+// Prueft jeden fertigen Tag seit der letzten Pruefung. Regel: COT, RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
+// COT: ±80.000. EUR/USD: Long unter -60.000 im unteren Fuenftel der 3-Jahres-Lage. Sell ueber +80.000, ab +60.000 nur im oberen Fuenftel und am 12-Monats-Hoch der EZB-Kurse.
+export function fortschreiben(p, stand, reports, kurse, heute, verlauf) {
+  const jahreshoch = d => {
+    const von = new Date(Date.parse(d) - 365 * 864e5).toISOString().slice(0, 10), f = verlauf.filter(e => e.datum >= von && e.datum < d).map(p.kurs);
+    if (f.length < 200) throw Error('zu wenige EZB-Kurse vor ' + d);
+    return Math.max(...f);
+  };
   const l = stand.signale[p.paar], g = p.grenze ?? 80000, schritt = 250 * (p.pip ?? 0.0001), stellen = p.pip ? 3 : 5, tag = d => Date.parse(d) / 864e5;
   const berichte = reports.filter(wochenbericht).map(r => ({ ...r, ab: tag(r.datum) + 7 - new Date(r.datum).getUTCDay() })); // gilt ab dem Sonntag nach dem Stichtag
   let auf = 0, ab = 0;
@@ -120,12 +133,14 @@ export function fortschreiben(p, stand, reports, kurse, heute) {
     if (i) { const x = k.c - kurse[i - 1].c, n = Math.min(i, 14); auf += (Math.max(x, 0) - auf) / n; ab += (Math.max(-x, 0) - ab) / n; }
     if (k.datum <= stand.geprueftBis[p.paar] || k.datum >= heute) return; // der heutige Tag ist noch nicht fertig
     if (i < 50) throw Error('zu wenige Kurse vor ' + k.datum);
-    const offen = l.at(-1), rsi = 100 * auf / (auf + ab), r = berichte.findLast(r => r.ab <= tag(k.datum)), marke = Math.floor(k.h / schritt + 1e-9) * schritt;
+    const offen = l.at(-1), rsi = 100 * auf / (auf + ab), n = berichte.findLastIndex(r => r.ab <= tag(k.datum)), r = berichte[n], marke = Math.floor(k.h / schritt + 1e-9) * schritt;
     if (offen && k.l < offen.tief[1]) offen.tief = [k.datum, k.l];
     if (offen && k.h > offen.hoch[1]) offen.hoch = [k.datum, k.h];
     stand.geprueftBis[p.paar] = k.datum;
     if (!r || tag(k.datum) - tag(r.datum) > 28 || marke < k.l - 1e-9) return;
-    const netto = p.umgekehrt ? -r.netto : r.netto, dir = netto > g && rsi > 70 ? -1 : netto < -g && rsi < 30 ? 1 : 0;
+    const netto = p.umgekehrt ? -r.netto : r.netto, fuenftel = () => lage(berichte.slice(0, n + 1));
+    const sell = () => netto > 80000 || netto > g && fuenftel() >= 80 && k.h >= jahreshoch(k.datum), long = () => netto < -g && (!p.grenze || fuenftel() <= 20);
+    const dir = rsi > 70 && sell() ? -1 : rsi < 30 && long() ? 1 : 0;
     if (!dir || dir === offen?.dir) return;
     if (offen) offen.bis = k.datum;
     l.push({ datum: k.datum, dir, kurs: k.c, rsi: +rsi.toFixed(1), netto: r.netto, marke: +marke.toFixed(stellen), tief: [k.datum, k.l], hoch: [k.datum, k.h], bis: null });
@@ -133,13 +148,13 @@ export function fortschreiben(p, stand, reports, kurse, heute) {
   });
 }
 
-async function neueSignale(stand, cot, schluessel) {
+async function neueSignale(stand, cot, verlauf, schluessel) {
   const heute = new Date().toISOString().slice(0, 10), gestern = new Date(Date.now() - 864e5);
   while (gestern.getUTCDay() % 6 === 0) gestern.setUTCDate(gestern.getUTCDate() - 1); // letzter fertiger Werktag
   for (const p of PAARE) if (stand.geprueftBis[p.paar] < gestern.toISOString().slice(0, 10)) {
     try {
       const [von, nach] = p.paar.split('/'), a = await fetch(`https://www.alphavantage.co/query?function=FX_DAILY&from_symbol=${von}&to_symbol=${nach}&apikey=${schluessel}`, { signal: AbortSignal.timeout(60000) });
-      fortschreiben(p, stand, cot[p.code], tageskurse(await a.json()), heute);
+      fortschreiben(p, stand, cot[p.code], tageskurse(await a.json()), heute, verlauf);
     } catch (e) { console.log(`::warning::${p.paar} nicht geprueft: ${e.message.replaceAll(schluessel, '***')}`); }
     await new Promise(r => setTimeout(r, 13000)); // kostenlos sind nur wenige Abrufe je Minute erlaubt
   }
@@ -172,7 +187,10 @@ function signalteil(p, verlauf, stand) {
 <p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
 <div class="verlauf"></div>
 ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
-<p>Regel: COT über +${zahl(p.grenze ?? 80000)} oder unter −${zahl(p.grenze ?? 80000)}, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${p.grenze ? ` Die Grenze ±${zahl(p.grenze)} wurde nachträglich gewählt, damit das Hoch von 2011 erfasst wird. Auf dem Blatt stehen ±80.000 bis ±100.000.` : ''}${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
+<p>Regel: ${p.grenze ? 'COT passend (siehe unten)' : 'COT über +80.000 oder unter −80.000'}, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
+${p.grenze ? `<ul><li><strong>Long:</strong> COT unter −60.000 und im unteren Fünftel der letzten 3 Jahre.</li>
+<li><strong>Sell:</strong> COT über +80.000. Ab +60.000 nur, wenn der COT im oberen Fünftel der letzten 3 Jahre liegt und der Kurs auf einem 12-Monats-Hoch ist (gemessen an den EZB-Kursen).</li></ul>
+<p>Diese COT-Regel wurde nachträglich so gewählt, dass sie zu den bekannten Hochs und Tiefs passt. Ob sie in Zukunft auch passt, ist offen. Auf dem Blatt stehen ±80.000 bis ±100.000.</p>` : ''}
 <p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung.</p>
 <p>${pruefung}</p>`;
 }
@@ -186,7 +204,7 @@ function abschnitt(p, cot, verlauf, zinsen, stand) {
   const ezb = verlauf.at(-1);
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
   const seite = (p.umgekehrt ? -r.netto : r.netto) > 0 ? 'Short-Grid' : 'Long-Grid', betrag = Math.abs(r.netto);
-  const cotStand = [...(p.grenze ? [p.grenze] : []), 80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>');
+  const cotStand = [...(p.grenze ? [p.grenze] : []), 80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>') + (p.grenze && reports.filter(wochenbericht).length >= 150 ? `<br>Lage in 3 Jahren: <strong>${Math.round(lage(reports.filter(wochenbericht)))} %</strong> (Long bis 20 %, Sell ab 80 %)` : '');
   const linie = n => { const a = schnitt(reports, n), b = schnitt(reports, n, 1); return [`${n}-Wochen-Durchschnitt`, zahl(a), a > b ? 'steigt' : a < b ? 'fällt' : 'gleich']; };
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
 ${signalteil(p, verlauf, stand)}
@@ -210,7 +228,8 @@ const UPDATE = `<details><summary><strong>Update vom 26.12.2026:</strong> Was is
 <li>Neu ist die Tabelle mit allen Signalen seit 2003: Datum, Kurs, Tiefpunkt und Hochpunkt danach.</li>
 <li>Die Signale sind in einem eigenen Chart unter dem Live-Chart eingezeichnet.</li>
 <li>Sell und Long wechseln sich immer ab. 300 Pips Gewinn sind keine Bedingung mehr.</li>
-<li>EUR/USD: Die COT-Grenze für die Signale ist jetzt ±60.000 statt ±80.000. Dadurch sind es 10 statt 4 Signale, neu ist zum Beispiel das Sell vom 27.04.2011. Das letzte Long ist jetzt vom 05.10.2026 statt vom 19.11.2026.</li>
+<li>EUR/USD hat eine neue COT-Regel: Signale sind schon ab ±60.000 möglich, aber nur, wenn der COT auch im Vergleich zu den letzten 3 Jahren sehr hoch oder sehr niedrig ist. Die genaue Regel steht unter der Tabelle.</li>
+<li>Neu bei EUR/USD sind zum Beispiel das Sell vom 27.04.2011 und das Long vom 14.01.2015. Das letzte Long ist vom 05.10.2026.</li>
 <li>Bei den anderen Paaren bleibt die Grenze bei ±80.000.</li></ul></details>`;
 
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
@@ -292,7 +311,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [cot, kurse, zinsen] = await Promise.all([ladeCot(), ladeKurse(), ladeZinsen()]);
   for (const p of PAARE) console.log(p.paar, p.kurs(kurse.at(-1)).toFixed(4), cot[p.code].at(-1), cot[p.code].length);
   const ablage = 'seite/signale.json', stand = fs.existsSync(ablage) ? JSON.parse(fs.readFileSync(ablage)) : ANFANG, schluessel = process.env.AV_KEY?.trim();
-  if (schluessel) await neueSignale(stand, cot, schluessel); else console.log('::warning::AV_KEY fehlt, neue Signale werden nicht geprueft');
+  if (schluessel) await neueSignale(stand, cot, kurse, schluessel); else console.log('::warning::AV_KEY fehlt, neue Signale werden nicht geprueft');
   fs.mkdirSync('seite', { recursive: true });
   fs.writeFileSync(ablage, JSON.stringify(stand, null, 1));
   fs.writeFileSync('seite/index.html', seite(cot, kurse, zinsen, { ...stand, auto: !!schluessel }));

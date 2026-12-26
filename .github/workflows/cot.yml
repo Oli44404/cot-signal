@@ -1,40 +1,26 @@
-name: COT-Signal
+name: Infoseite
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 6 * * 2-6" # RSI und Marke koennen an jedem Handelstag ausloesen
-    - cron: "17 22 * * 5" # Freitag nach dem COT-Report
+    - cron: "17 17 * * 1-5" # nach dem EZB-Kurs
+    - cron: "17 22 * * 3,5" # nach dem COT-Report
+    - cron: "17 6 * * 6" # Nachlauf, falls die COT-Datei spaeter kommt
 permissions:
   contents: write
   pages: write
   id-token: write
 concurrency: cot
 jobs:
-  signal:
+  seite:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.seite.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with:
-          path: kurse
-          key: kurse-${{ github.run_id }}
-          restore-keys: kurse-
       - run: node test.mjs
-      - name: Kursquelle pruefen
-        continue-on-error: true
-        run: |
-          u=https://datafeed.dukascopy.com/datafeed/EURUSD/2023/01/01/BID_candles_min_1.bi5
-          for a in -4 -6; do curl $a -sS -m 20 -o /dev/null -w "$a %{http_code} %{size_download} Bytes %{remote_ip} %{time_total}s\n" $u || true; done
       - run: node lauf.mjs
-      - uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: kurse
-          key: kurse-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: seite

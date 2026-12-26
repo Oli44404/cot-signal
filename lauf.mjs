@@ -41,8 +41,9 @@ export function ezbKurse(csv) { // Tage, an denen alle Waehrungen da sind
 }
 
 // Durchschnitt der letzten n Wochen, v Wochen zurueck. Seit Mitte Dezember 2026 gibt es zwei Reports je Woche, hier zaehlt nur der mit Stand Mittwoch.
+const wochenbericht = r => r.datum < '2026-12-14' || new Date(r.datum).getUTCDay() === 3;
 export function schnitt(reports, n, v = 0) {
-  const w = reports.filter(r => r.datum < '2026-12-14' || new Date(r.datum).getUTCDay() === 3);
+  const w = reports.filter(wochenbericht);
   return w.slice(w.length - v - n, w.length - v).reduce((a, r) => a + r.netto, 0) / n;
 }
 
@@ -99,34 +100,81 @@ async function ladeZinsen() { // nur ein Fruehzeichen: faellt die Quelle aus, er
   } catch (e) { console.log('::warning::Zinsdifferenz fehlt: ' + e.message); return []; }
 }
 
+// Tageskurse mit Hoch und Tief fuer neue Signale. Ohne Schluessel oder bei Ausfall bleibt der alte Stand, der naechste Lauf holt alles nach.
+export function tageskurse(json) {
+  const reihe = json['Time Series FX (Daily)'];
+  if (!reihe) throw Error('keine Kurse: ' + JSON.stringify(json).slice(0, 200));
+  return Object.entries(reihe).map(([datum, x]) => {
+    const k = { datum, h: Number(x['2. high']), l: Number(x['3. low']), c: Number(x['4. close']) };
+    if (!/^\d{4}-\d\d-\d\d$/.test(datum) || !(k.l > 0 && k.l <= k.c && k.c <= k.h)) throw Error('Kurs unlesbar: ' + datum);
+    return k;
+  }).filter(k => new Date(k.datum).getUTCDay() % 6).sort((a, b) => a.datum < b.datum ? -1 : 1);
+}
+
+// Prueft jeden fertigen Tag seit der letzten Pruefung. Gleiche Regel wie wechsel.mjs: COT ±80.000, RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
+export function fortschreiben(p, stand, reports, kurse, heute) {
+  const l = stand.signale[p.paar], schritt = 250 * (p.pip ?? 0.0001), stellen = p.pip ? 3 : 5, tag = d => Date.parse(d) / 864e5;
+  const berichte = reports.filter(wochenbericht).map(r => ({ ...r, ab: tag(r.datum) + 7 - new Date(r.datum).getUTCDay() })); // gilt ab dem Sonntag nach dem Stichtag
+  let auf = 0, ab = 0;
+  kurse.forEach((k, i) => { // RSI(14) nach Wilder
+    if (i) { const x = k.c - kurse[i - 1].c, n = Math.min(i, 14); auf += (Math.max(x, 0) - auf) / n; ab += (Math.max(-x, 0) - ab) / n; }
+    if (k.datum <= stand.geprueftBis[p.paar] || k.datum >= heute) return; // der heutige Tag ist noch nicht fertig
+    if (i < 50) throw Error('zu wenige Kurse vor ' + k.datum);
+    const offen = l.at(-1), rsi = 100 * auf / (auf + ab), r = berichte.findLast(r => r.ab <= tag(k.datum)), marke = Math.floor(k.h / schritt + 1e-9) * schritt;
+    if (offen && k.l < offen.tief[1]) offen.tief = [k.datum, k.l];
+    if (offen && k.h > offen.hoch[1]) offen.hoch = [k.datum, k.h];
+    stand.geprueftBis[p.paar] = k.datum;
+    if (!r || tag(k.datum) - tag(r.datum) > 28 || marke < k.l - 1e-9) return;
+    const netto = p.umgekehrt ? -r.netto : r.netto, dir = netto > 80000 && rsi > 70 ? -1 : netto < -80000 && rsi < 30 ? 1 : 0;
+    if (!dir || dir === offen?.dir) return;
+    if (offen) offen.bis = k.datum;
+    l.push({ datum: k.datum, dir, kurs: k.c, rsi: +rsi.toFixed(1), netto: r.netto, marke: +marke.toFixed(stellen), tief: [k.datum, k.l], hoch: [k.datum, k.h], bis: null });
+    console.log('Neues Signal', p.paar, l.at(-1));
+  });
+}
+
+async function neueSignale(stand, cot, schluessel) {
+  const heute = new Date().toISOString().slice(0, 10), gestern = new Date(Date.now() - 864e5);
+  while (gestern.getUTCDay() % 6 === 0) gestern.setUTCDate(gestern.getUTCDate() - 1); // letzter fertiger Werktag
+  for (const p of PAARE) if (stand.geprueftBis[p.paar] < gestern.toISOString().slice(0, 10)) {
+    try {
+      const [von, nach] = p.paar.split('/'), a = await fetch(`https://www.alphavantage.co/query?function=FX_DAILY&from_symbol=${von}&to_symbol=${nach}&apikey=${schluessel}`, { signal: AbortSignal.timeout(60000) });
+      fortschreiben(p, stand, cot[p.code], tageskurse(await a.json()), heute);
+    } catch (e) { console.log(`::warning::${p.paar} nicht geprueft: ${e.message.replaceAll(schluessel, '***')}`); }
+    await new Promise(r => setTimeout(r, 13000)); // kostenlos sind nur wenige Abrufe je Minute erlaubt
+  }
+}
+
 // ---------- Seite ----------
 const de = d => d.split('-').reverse().join('.'), zahl = x => (x < 0 ? '−' : '') + Math.abs(Math.round(x)).toLocaleString('de-DE');
 const komma = (x, n) => x.toFixed(n).replace('.', ',');
 const tabelle = (kopf, zeilen) => `<div class="breit"><table><thead><tr>${kopf.map(k => `<th scope="col">${k}</th>`).join('')}</tr></thead><tbody>${zeilen.map(z => `<tr>${z.map(f => `<td>${f}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-// Einmalig gerechnet (wechsel.mjs): COT ±80.000, RSI 70/30, Marke alle 250 Pips. Sell und Long immer im Wechsel, kein Kursziel.
-const { geprueftBis, signale: SIGNALE } = JSON.parse(fs.readFileSync(new URL('wechsel.json', import.meta.url)));
+// Ausgangsstand 2003 bis 24.12.2026 (wechsel.mjs). Der laufende Stand liegt in seite/signale.json.
+const ANFANG = JSON.parse(fs.readFileSync(new URL('wechsel.json', import.meta.url)));
 
 // Laufende Phase: neues Tief oder Hoch seit der letzten Pruefung aus den EZB-Tageskursen nachtragen
-export function nachgetragen(signale, p, verlauf) {
-  return signale.map(x => {
+export function nachgetragen(stand, p, verlauf) {
+  return stand.signale[p.paar].map(x => {
     if (x.bis) return x;
     const neu = { ...x };
-    for (const e of verlauf) if (e.datum > geprueftBis) { const k = p.kurs(e); if (k < neu.tief[1]) neu.tief = [e.datum, k, true]; if (k > neu.hoch[1]) neu.hoch = [e.datum, k, true]; }
+    for (const e of verlauf) if (e.datum > stand.geprueftBis[p.paar]) { const k = p.kurs(e); if (k < neu.tief[1]) neu.tief = [e.datum, k, true]; if (k > neu.hoch[1]) neu.hoch = [e.datum, k, true]; }
     return neu;
   });
 }
 
-function signalteil(p, verlauf) {
-  const l = nachgetragen(SIGNALE[p.paar], p, verlauf), n = p.pip ? 2 : 4, punkt = ([d, k, ezb]) => `${de(d)}<br>${komma(k, n)}${ezb ? '*' : ''}`;
-  if (!l.length) return `<h2>Signale seit 2003: ${p.paar}</h2><div class="verlauf"></div><p>Bei diesem Paar gab es kein Signal: Der COT-Wert lag nie über +80.000 oder unter −80.000.</p>`;
+function signalteil(p, verlauf, stand) {
+  const bis = stand.geprueftBis[p.paar], pruefung = `Signale geprüft bis ${de(bis)}. ${!stand.auto ? 'Neue kommen nicht automatisch dazu.' : Date.now() - Date.parse(bis) > 6 * 864e5 ? '<strong>Achtung: Die automatische Prüfung ist gerade ausgefallen.</strong>' : 'Neue Signale kommen automatisch dazu, meist am nächsten Morgen.'}`;
+  const l = nachgetragen(stand, p, verlauf), n = p.pip ? 2 : 4, punkt = ([d, k, ezb]) => `${de(d)}<br>${komma(k, n)}${ezb ? '*' : ''}`;
+  if (!l.length) return `<h2>Signale seit 2003: ${p.paar}</h2><div class="verlauf"></div><p>Bei diesem Paar gab es bisher kein Signal: COT, RSI und runde Marke passten nie am selben Tag. ${pruefung}</p>`;
   const gegen = x => Math.round((x.dir > 0 ? x.kurs - x.tief[1] : x.hoch[1] - x.kurs) / (p.pip ?? 0.0001)), schlimm = l.reduce((a, b) => gegen(b) > gegen(a) ? b : a);
   return `<h2>Signale seit 2003: ${p.paar}</h2>
 <p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
 <div class="verlauf"></div>
 ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
 <p>Regel: COT über +80.000 oder unter −80.000, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
-<p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung. Signale geprüft bis ${de(geprueftBis)}, neue kommen nicht automatisch dazu.</p>`;
+<p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung.</p>
+<p>${pruefung}</p>`;
 }
 
 const EUR_TEIL = zinsen => `<h3>Zinsdifferenz (DE02Y − US02Y)</h3>
@@ -134,14 +182,14 @@ const EUR_TEIL = zinsen => `<h3>Zinsdifferenz (DE02Y − US02Y)</h3>
 ${zinsen.length > 1 ? tabelle(['Tag', 'Deutschland', 'USA', 'Differenz', 'zum Vortag'], zinsen.slice(1).map((z, i) => { const v = Math.round((z.diff - zinsen[i].diff) * 100) / 100; return [de(z.datum), komma(z.de, 2) + ' %', komma(z.us, 2) + ' %', '<strong>' + komma(z.diff, 2).replace('-', '−') + '</strong>', v > 0 ? 'steigt (+' + komma(v, 2) + ')' : v < 0 ? 'fällt (−' + komma(-v, 2) + ')' : 'gleich']; }).reverse()) : '<p>Die Zinsdaten sind gerade nicht abrufbar.</p>'}
 `;
 
-function abschnitt(p, cot, verlauf, zinsen) {
+function abschnitt(p, cot, verlauf, zinsen, stand) {
   const ezb = verlauf.at(-1);
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
   const seite = (p.umgekehrt ? -r.netto : r.netto) > 0 ? 'Short-Grid' : 'Long-Grid', betrag = Math.abs(r.netto);
   const cotStand = [80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>');
   const linie = n => { const a = schnitt(reports, n), b = schnitt(reports, n, 1); return [`${n}-Wochen-Durchschnitt`, zahl(a), a > b ? 'steigt' : a < b ? 'fällt' : 'gleich']; };
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
-${signalteil(p, verlauf)}
+${signalteil(p, verlauf, stand)}
 <h2>Die drei Bedingungen</h2>
 <p>Das Grid wird umgestellt, wenn alle drei gleichzeitig erfüllt sind.</p>
 ${tabelle(['Bedingung', 'Regel', 'Stand'], [
@@ -159,9 +207,9 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 }
 
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
-export function seite(cot, verlauf, zinsen = []) {
+export function seite(cot, verlauf, zinsen = [], stand = ANFANG) {
   const ezb = verlauf.at(-1), wochen = verlauf.filter((e, i) => i === verlauf.length - 1 || woche(e.datum) !== woche(verlauf[i + 1].datum)); // letzter Kurs je Woche
-  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)), signale: nachgetragen(SIGNALE[p.paar], p, verlauf) }])) };
+  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)), signale: nachgetragen(stand, p, verlauf) }])) };
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
@@ -177,8 +225,8 @@ select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#cha
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>
 <p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
-${PAARE.map(p => abschnitt(p, cot, verlauf, zinsen)).join('\n')}
-<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Zinsen: Deutsche Bundesbank (Zinsstrukturkurve, 2 Jahre) und US-Finanzministerium, Differenz selbst berechnet. Signale: Kurse von HistData.com, ab 14.11.2026 Tageschart von TradingView (FXCM). Chart mit Signalen: EZB-Kurse, einer je Woche. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
+${PAARE.map(p => abschnitt(p, cot, verlauf, zinsen, stand)).join('\n')}
+<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Zinsen: Deutsche Bundesbank (Zinsstrukturkurve, 2 Jahre) und US-Finanzministerium, Differenz selbst berechnet. Signale: Kurse von HistData.com, ab 14.11.2026 Tageschart von TradingView (FXCM), ab 25.12.2026 Alpha Vantage. Chart mit Signalen: EZB-Kurse, einer je Woche. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
 <script>
 const wahl = document.getElementById('paar'), DATEN = ${JSON.stringify(daten)};
 const datum = t => new Date(t * 864e5).toISOString().slice(0, 10).split('-').reverse().join('.');
@@ -235,7 +283,10 @@ if (Date.now() - Date.parse("${cot['099741'].at(-1).datum}") > 14 * 864e5 || Dat
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cot, kurse, zinsen] = await Promise.all([ladeCot(), ladeKurse(), ladeZinsen()]);
   for (const p of PAARE) console.log(p.paar, p.kurs(kurse.at(-1)).toFixed(4), cot[p.code].at(-1), cot[p.code].length);
+  const ablage = 'seite/signale.json', stand = fs.existsSync(ablage) ? JSON.parse(fs.readFileSync(ablage)) : ANFANG, schluessel = process.env.AV_KEY?.trim();
+  if (schluessel) await neueSignale(stand, cot, schluessel); else console.log('::warning::AV_KEY fehlt, neue Signale werden nicht geprueft');
   fs.mkdirSync('seite', { recursive: true });
-  fs.writeFileSync('seite/index.html', seite(cot, kurse, zinsen));
+  fs.writeFileSync(ablage, JSON.stringify(stand, null, 1));
+  fs.writeFileSync('seite/index.html', seite(cot, kurse, zinsen, { ...stand, auto: !!schluessel }));
   console.log('Zinsen', zinsen.at(-1));
 }

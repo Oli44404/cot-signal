@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { cotZeilen, ezbKurse, schnitt, zinsZeilen, nachgetragen, seite, PAARE } from './lauf.mjs';
+import { cotZeilen, ezbKurse, schnitt, zinsZeilen, nachgetragen, tageskurse, fortschreiben, seite, PAARE } from './lauf.mjs';
 
 const kopf = '"Market","As of Date in Form YYYY-MM-DD","CFTC Contract Market Code","Noncommercial Positions-Long (All)","Noncommercial Positions-Short (All)"';
 assert.deepEqual(cotZeilen(`${kopf}\n"EURO, FX",2020-01-07,099741, 5, 8\n"YEN",2020-01-07,097741,9,1\n"X",2020-01-07,111111,1,1\n`),
@@ -25,15 +25,15 @@ assert.equal(html.split('<strong>erreicht</strong> (Long-Grid)').length, 1 + 4 *
 assert.equal(html.split('<strong>erreicht</strong> (Short-Grid)').length, 1 + 3 * 2);
 assert.equal(html.split('±120.000: nicht erreicht').length, 8);
 // Signale: im Wechsel, Tief/Hoch passen, laufende Phase wird nachgetragen, abgeschlossene nicht
-const { signale } = JSON.parse(fs.readFileSync('wechsel.json'));
+const anfang = JSON.parse(fs.readFileSync('wechsel.json')), { signale } = anfang;
 for (const l of Object.values(signale)) l.forEach((x, i) => {
   assert.ok(!i || x.dir === -l[i - 1].dir && x.datum === l[i - 1].bis);
   assert.ok(x.tief[1] <= x.kurs && x.kurs <= x.hoch[1] && x.tief[0] >= x.datum && x.hoch[0] >= x.datum);
 });
 assert.deepEqual(signale['EUR/USD'].map(x => [x.datum, x.dir]), [['2007-09-28', -1], ['2010-05-06', 1], ['2017-07-20', -1], ['2026-11-19', 1]]);
-const nach = nachgetragen(signale['EUR/USD'], PAARE[0], [{ datum: '2026-12-01', USD: 0.5 }, { datum: '2027-01-04', USD: 1.05 }, { datum: '2027-01-05', USD: 1.06 }]);
+const nach = nachgetragen(anfang, PAARE[0], [{ datum: '2026-12-01', USD: 0.5 }, { datum: '2027-01-04', USD: 1.05 }, { datum: '2027-01-05', USD: 1.06 }]);
 assert.deepEqual(nach.at(-1).tief, ['2027-01-04', 1.05, true]); assert.equal(nach[2].tief[1], 0.95357); assert.equal(nach.at(-1).hoch[1], 1.10101);
-assert.equal(html.split('kein Signal:').length, 3); // CHF, NZD
+assert.equal(html.split('bisher kein Signal:').length, 3); // CHF, NZD
 assert.ok(html.includes('Long vom 06.05.2010 lief der Kurs bis zu 2.285 Pips'));
 assert.ok(!/Angepasst|Verlustgrenze|80\.000 € Start/.test(html));
 assert.equal(html.split('Hier ist es umgekehrt').length, 4);
@@ -42,4 +42,25 @@ assert.ok(html.includes('kein Handelssignal') && !/undefined|NaN/.test(html));
 const z = zinsZeilen('\uFEFFA;TIME_PERIOD;OBS_VALUE\nx;2026-12-23;2.90\nx;2026-12-24;3.00\nx;2026-12-25;.\nx;2026-12-28;3.1\n', 'Date,"1 Yr","2 Yr"\n12/25/2026,1,4\n12/24/2026,1,4.85\n12/23/2026,1,4.86\n');
 assert.deepEqual(z.map(x => [x.datum, x.diff.toFixed(2)]), [['2026-12-23', '-1.96'], ['2026-12-24', '-1.85']]);
 assert.ok(seite(cot, [ezb], z).includes('steigt (+0,11)') && html.includes('gerade nicht abrufbar'));
+// Neue Signale: 60 Tage steigend -> Sell; gleiche Richtung, heutiger Tag, fehlende Marke und zu alter COT-Report zaehlen nicht
+const tagX = i => new Date(Date.UTC(2027, 0, 4) + (Math.floor(i / 5) * 7 + i % 5) * 864e5).toISOString().slice(0, 10);
+const kurve = Array.from({ length: 70 }, (_, i) => { const c = 1.11 + i * 0.0005; return { datum: tagX(i), h: c + 0.0001, l: c - 0.0001, c }; }); // Marke 1,1250 erst an Tag 30, 1,1500 nie
+kurve[60].h = 1.1501; kurve[62].h = 1.1501;
+const lauf = (netto, bis = tagX(55), heute = tagX(69), datum = tagX(47), p = PAARE[0], vorher = { dir: 1, tief: ['2026-12-16', 1.06], hoch: ['2026-11-19', 1.101], bis: null }) => {
+  const s = { geprueftBis: { [p.paar]: bis }, signale: { [p.paar]: vorher ? [structuredClone(vorher)] : [] } }; fortschreiben(p, s, [{ datum, netto }], kurve, heute); return { l: s.signale[p.paar], bis: s.geprueftBis[p.paar] };
+};
+const neu = lauf(90000);
+assert.deepEqual(neu.l.map(x => [x.datum, x.dir, x.bis]), [[undefined, 1, tagX(60)], [tagX(60), -1, null]]);
+assert.equal(neu.bis, tagX(68)); assert.deepEqual(neu.l[0].hoch, [tagX(60), 1.1501]); assert.equal(neu.l[1].marke, 1.15); assert.ok(neu.l[1].rsi > 70 && neu.l[1].hoch[1] === 1.1501);
+assert.equal(lauf(80000).l.length, 1); // Grenze muss ueberschritten sein
+assert.equal(lauf(-90000).l.length, 1); // COT passt nicht zum RSI
+assert.equal(lauf(90000, tagX(55), tagX(60)).l.length, 1); // Tag noch nicht fertig
+assert.equal(lauf(90000, tagX(55), tagX(69), tagX(35)).l.length, 1); // Report zu alt
+assert.equal(lauf(-90000, tagX(55), tagX(69), tagX(47), { ...PAARE[3], umgekehrt: true }).l.at(-1).dir, -1); // USD vorn: Vorzeichen gedreht
+assert.equal(lauf(90000, tagX(55), tagX(69), tagX(47), PAARE[6], null).l.length, 1); // erstes Signal ohne Vorgaenger
+assert.throws(() => lauf(90000, tagX(20)), /zu wenige/);
+assert.deepEqual(tageskurse({ 'Time Series FX (Daily)': { '2026-12-27': { '2. high': '2', '3. low': '1', '4. close': '1' }, '2026-12-25': { '2. high': '1.2', '3. low': '1.0', '4. close': '1.1' }, '2026-12-24': { '2. high': '1.2', '3. low': '1.0', '4. close': '1.0' } } }).map(k => [k.datum, k.c]), [['2026-12-24', 1], ['2026-12-25', 1.1]]);
+assert.throws(() => tageskurse({ Information: 'limit' })); assert.throws(() => tageskurse({ 'Time Series FX (Daily)': { '2026-12-24': { '2. high': '1', '3. low': '1.1', '4. close': '1' } } }));
+const jung = Object.fromEntries(PAARE.map(p => [p.paar, new Date().toISOString().slice(0, 10)])), alt = Object.fromEntries(PAARE.map(p => [p.paar, '2026-01-02']));
+assert.ok(html.includes('Neue kommen nicht automatisch dazu') && seite(cot, [ezb], [], { ...anfang, geprueftBis: jung, auto: true }).includes('kommen automatisch dazu') && seite(cot, [ezb], [], { ...anfang, geprueftBis: alt, auto: true }).includes('ist gerade ausgefallen'));
 console.log('Alle Tests bestanden');

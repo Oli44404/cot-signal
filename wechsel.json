@@ -1,5 +1,13 @@
 {
- "geprueftBis": "2026-12-24",
+ "geprueftBis": {
+  "EUR/USD": "2026-12-24",
+  "GBP/USD": "2026-12-24",
+  "USD/JPY": "2026-12-24",
+  "USD/CHF": "2026-12-24",
+  "USD/CAD": "2026-12-24",
+  "AUD/USD": "2026-12-24",
+  "NZD/USD": "2026-12-24"
+ },
  "signale": {
   "EUR/USD": [
    {

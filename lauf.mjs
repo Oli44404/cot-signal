@@ -40,11 +40,10 @@ export function ezbKurse(csv) { // letzter Tag, an dem alle Waehrungen da sind
   return { datum, ...tage[datum] };
 }
 
-// Betrag, den nur jede vierte Woche der letzten 5 Jahre (260 Reports) uebertraf; dieselbe Formel wie im Test (paare.mjs).
-// Seit Mitte Dezember 2026 gibt es zwei Reports je Woche, hier zaehlt nur der mit Stand Mittwoch.
-export function angepassteGrenze(reports) {
-  const b = reports.filter(r => r.datum < '2026-12-14' || new Date(r.datum).getUTCDay() === 3).slice(-261, -1).map(r => Math.abs(r.netto)).sort((x, y) => x - y);
-  return b[Math.floor(b.length * .75)];
+// Durchschnitt der letzten n Wochen, v Wochen zurueck. Seit Mitte Dezember 2026 gibt es zwei Reports je Woche, hier zaehlt nur der mit Stand Mittwoch.
+export function schnitt(reports, n, v = 0) {
+  const w = reports.filter(r => r.datum < '2026-12-14' || new Date(r.datum).getUTCDay() === 3);
+  return w.slice(w.length - v - n, w.length - v).reduce((a, r) => a + r.netto, 0) / n;
 }
 
 async function hole(url) {
@@ -63,7 +62,7 @@ async function hole(url) {
 
 async function ladeCot() {
   const jahr = new Date().getUTCFullYear(), alle = [];
-  const zips = await Promise.all([6, 5, 4, 3, 2, 1, 0].map(v => hole(`https://www.cftc.gov/files/dea/history/deacot${jahr - v}.zip`)));
+  const zips = await Promise.all([1, 0].map(v => hole(`https://www.cftc.gov/files/dea/history/deacot${jahr - v}.zip`)));
   for (const zip of zips) {
     if (!zip) continue; // Anfang Januar gibt es die neue Jahresdatei noch nicht
     fs.writeFileSync('cot.zip', zip);
@@ -72,7 +71,7 @@ async function ladeCot() {
   }
   alle.sort((a, b) => a.datum < b.datum ? -1 : 1);
   const cot = Object.fromEntries(PAARE.map(p => [p.code, alle.filter(r => r.code === p.code)]));
-  for (const p of PAARE) if (cot[p.code].length < 261) throw Error('Zu wenige COT-Reports fuer ' + p.paar);
+  for (const p of PAARE) if (cot[p.code].length < 12) throw Error('Zu wenige COT-Reports fuer ' + p.paar);
   return cot;
 }
 
@@ -82,82 +81,78 @@ async function ladeKurse() {
   return ezbKurse(csv.toString());
 }
 
+// 2-jaehrige Renditen: Bundesbank (Semikolon-CSV) und US-Finanzministerium, nur Tage mit beiden Werten
+export function zinsZeilen(bund, usa) {
+  const lies = (csv, trenner) => { const [k, ...z] = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(x => x.split(trenner).map(f => f.replace(/"/g, ''))); return [k, z]; };
+  const spalte = (k, n) => { const i = k.indexOf(n); if (i < 0) throw Error('Zins-Spalte fehlt: ' + n); return i; };
+  const [bk, bz] = lies(bund, ';'), [uk, uz] = lies(usa, ','), t = spalte(bk, 'TIME_PERIOD'), v = spalte(bk, 'OBS_VALUE'), d = spalte(uk, 'Date'), j = spalte(uk, '2 Yr');
+  const us = new Map(uz.map(z => [z[d].replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$1-$2'), Number(z[j])]));
+  return bz.map(z => ({ datum: z[t], de: Number(z[v]), us: us.get(z[t]) })).filter(z => z.de && z.us).map(z => ({ ...z, diff: z.de - z.us })).sort((a, b) => a.datum < b.datum ? -1 : 1);
+}
+
+async function ladeZinsen() { // nur ein Fruehzeichen: faellt die Quelle aus, erscheint der Rest der Seite trotzdem
+  try {
+    const jahr = new Date().getUTCFullYear(), usa = j => hole(`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/${j}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${j}&page&_format=csv`);
+    const bund = await hole('https://api.statistiken.bundesbank.de/rest/data/BBSIS/D.I.ZST.ZI.EUR.S1311.B.A604.R02XX.R.A.A._Z._Z.A?lastNObservations=40&format=sdmx_csv');
+    const teile = await Promise.all([jahr - 1, jahr].map(usa));
+    return teile.flatMap(u => u?.length ? zinsZeilen(bund.toString(), u.toString()) : []).slice(-11);
+  } catch (e) { console.log('::warning::Zinsdifferenz fehlt: ' + e.message); return []; }
+}
+
 // ---------- Seite ----------
 const de = d => d.split('-').reverse().join('.'), zahl = x => (x < 0 ? '−' : '') + Math.abs(Math.round(x)).toLocaleString('de-DE');
 const komma = (x, n) => x.toFixed(n).replace('.', ',');
 const tabelle = (kopf, zeilen) => `<div class="breit"><table><thead><tr>${kopf.map(k => `<th scope="col">${k}</th>`).join('')}</tr></thead><tbody>${zeilen.map(z => `<tr>${z.map(f => `<td>${f}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-// Einmalig gerechnet am 26.12.2026 mit Minutenkursen von HistData.com bis 13.11.2026 (paare.mjs)
-const TESTS = JSON.parse(fs.readFileSync(new URL('ergebnisse.json', import.meta.url)));
-const REGELN = [['Zettel: COT ±100.000, RSI 70/30, Marke', '63.876 €', '79.699 €'], ['Nur COT ±120.000', '64.613 €', '72.268 €'], ['Nur COT ±80.000', 'leer 12/2016', '66.060 €'],
-  ['8-Wochen-Durchschnitt', 'leer 11/2007', '134.530 €'], ['3-Wochen-Durchschnitt', 'leer 10/2007', 'leer 09/2022'], ['Änderung zur Vorwoche', 'leer 10/2007', 'leer 09/2022']];
-const GRENZEN = [['keine', '63.876 €', '61.250 €', '–'], ['2.500 €', '56.120 €', '33.307 €', '29-mal'], ['5.000 €', '56.269 €', '37.919 €', '20-mal'], ['10.000 €', '102.568 €', '37.645 €', '10-mal'],
-  ['12.000 €', '72.909 €', '49.243 €', '9-mal'], ['20.000 €', '86.422 €', '46.578 €', '4-mal'], ['30.000 €', '65.782 €', '68.932 €', '2-mal']];
+// Vom Blatt "Parameter neu bestimmt", EUR/USD 2022-2026
+const BLATT = [['01.02.2023', '1,1000', '70,7', '+134.349', '33 Pips', '07.02.2023'], ['18.07.2023', '1,1250', '73,2', '+140.162', '25 Pips', '28.07.2023'], ['28.11.2023', '1,1000', '71,5', '+129.654', '140 Pips', '14.02.2024'],
+  ['27.06.2025', '1,1750', '71,0', '+111.135', '80 Pips', '30.07.2025'], ['27.01.2026', '1,2000', '77,8', '+111.695', '81 Pips', '02.03.2026']];
+const EUR_TEIL = zinsen => `<h3>Zinsdifferenz (DE02Y − US02Y)</h3>
+<p>Der Zinsunterschied zwischen 2-jährigen deutschen und US-Staatsanleihen läuft dem EUR/USD oft 3 bis 10 Handelstage voraus. Dreht die Linie, kann das ein Frühzeichen sein.</p>
+${zinsen.length > 1 ? tabelle(['Tag', 'Deutschland', 'USA', 'Differenz', 'zum Vortag'], zinsen.slice(1).map((z, i) => { const v = Math.round((z.diff - zinsen[i].diff) * 100) / 100; return [de(z.datum), komma(z.de, 2) + ' %', komma(z.us, 2) + ' %', '<strong>' + komma(z.diff, 2).replace('-', '−') + '</strong>', v > 0 ? 'steigt (+' + komma(v, 2) + ')' : v < 0 ? 'fällt (−' + komma(-v, 2) + ')' : 'gleich']; }).reverse()) : '<p>Die Zinsdaten sind gerade nicht abrufbar.</p>'}
+<h2>Die fünf Signale vom Blatt</h2>
+<p>EUR/USD 2022 bis 2026 mit COT ±80.000 bis ±100.000, RSI 70/30 und runden Marken alle 250 Pips. Alle fünf waren Short.</p>
+${tabelle(['Datum', 'Marke', 'RSI', 'COT netto', 'Max. Gegenlauf', '+300 Pips erreicht'], BLATT)}
+<p class="warn"><strong>Vorsicht:</strong> Das Blatt sagt selbst, dass fünf Signale eine sehr kleine Stichprobe sind und die Werte im Nachhinein angepasst wurden. Ein Long-Signal kam darin nie vor. Im Test mit älteren Kursen (2003 bis 2021) waren 7 von 11 Signalen falsch.</p>`;
 
-const euro = x => zahl(x) + ' €', signaltabelle = l => tabelle(['Datum', 'Richtung', 'Gegenlauf', ''], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? 'Long' : 'Sell', zahl(x.gegen) + ' Pips', x.gegen > 400 ? 'Fehlsignal' : x.ziel ? '' : 'noch offen']));
-const bilanz = l => { const f = l.filter(x => x.gegen > 400).length; return `${l.length} ${l.length === 1 ? 'Signal' : 'Signale'}, davon <strong>${f} ${f === 1 ? 'Fehlsignal' : 'Fehlsignale'}</strong>`; };
-const EUR_EXTRA = () => `<h2>Weitere Regeln für EUR/USD</h2>
-<p>Kontostand am Ende ohne Verlustgrenze, je nach Regel und Startjahr:</p>
-${tabelle(['Regel', 'ab 2003', 'nur ab 2022'], REGELN)}
-<h2>Verlustgrenze genauer (EUR/USD)</h2>
-<p>Regel vom Zettel ab 2003.</p>
-${tabelle(['Grenze', 'Kontostand am Ende', 'Größter Zwischenverlust', 'Ausgelöst'], GRENZEN)}
-<p class="warn"><strong>Auch die beste Grenze macht das Grid nicht sicher.</strong> Bei 10.000 € fehlten zwischendurch fast 38.000 €. Schon bei 12.000 € statt 10.000 € wird das Ergebnis viel schlechter, das spricht für Glück. Der Gewinn entspricht etwa 1,5 % pro Jahr, und der Swap geht davon noch ab.</p>`;
-
-function testteil(paar) {
-  const t = TESTS[paar], { zettel, angepasst } = t.regeln, ende = b => b.leer ? 'leer ' + b.leer.slice(5, 7) + '/' + b.leer.slice(0, 4) : euro(b.ende);
-  const grid = (name, r) => r.signale.length ? r.grid.ab2003.map((b, i) => [name, b.grenze ? euro(b.grenze) : 'keine', ende(b), euro(b.rueckgang), ende(r.grid.ab2022[i])]) : [];
-  return `<h2>Was der Test für ${paar} ergab</h2>
-<p>Geprüft wurde mit Minutenkursen vom ${de(t.kerzenVon)} bis zum ${de(t.kerzenBis)}. Ein Signal entsteht, wenn der COT-Wert über der Grenze liegt, der RSI über 70 oder unter 30 steht und eine runde Marke berührt wird, alles am selben Tag. Fehlsignal heißt: Der Kurs lief mehr als 400 Pips dagegen.</p>
-<div class="warn"><p><strong>Zettel (±100.000):</strong> ${zettel.signale.length ? bilanz(zettel.signale) + '.' : 'kein einziges Signal. Die Regel passt nicht zu diesem Paar.'}</p>
-<p><strong>Angepasste Grenze:</strong> ${bilanz(angepasst.signale)}.</p></div>
-${zettel.signale.length ? '<h3>Frühere Signale: Zettel</h3>' + signaltabelle(zettel.signale) : ''}
-<details><summary>Frühere Signale mit angepasster Grenze (${angepasst.signale.length})</summary>${signaltabelle(angepasst.signale)}</details>
-<h2>Das Grid mit 80.000 € Start: ${paar}</h2>
-<p>Verlustgrenze heißt: Sind alle offenen Trades zusammen so weit im Minus, wird alles geschlossen und auf das nächste Signal gewartet.</p>
-${tabelle(['Regel', 'Verlustgrenze', 'Ende (ganzer Zeitraum)', 'Größter Zwischenverlust', 'Ende (nur ab 2022)'], [...grid('Zettel', zettel), ...grid('Angepasst', angepasst)])}
-${paar === 'EUR/USD' ? EUR_EXTRA() : ''}
-<p>Vor echtem Geld länger im Demokonto testen, mit den Swap-Kosten des eigenen Brokers.</p>
-<h2>Annahmen im Test</h2>
-<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Die angepasste Grenze ist der Wert, den nur jede vierte Woche der fünf Jahre davor übertraf. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>`;
-}
-
-function abschnitt(p, cot, ezb) {
+function abschnitt(p, cot, ezb, zinsen) {
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
-  const lage = [['Zettel', 100000], ['Angepasst', angepassteGrenze(reports)]].map(([n, g]) => `${n} ±${zahl(g)}: ${Math.abs(r.netto) > g ? 'überschritten' : 'nicht erreicht'}<br>`).join('');
-  const werte = reports.map(x => x.netto);
+  const seite = (p.umgekehrt ? -r.netto : r.netto) > 0 ? 'Short-Grid' : 'Long-Grid', betrag = Math.abs(r.netto);
+  const cotStand = [80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>');
+  const linie = n => { const a = schnitt(reports, n), b = schnitt(reports, n, 1); return [`${n}-Wochen-Durchschnitt`, zahl(a), a > b ? 'steigt' : a < b ? 'fällt' : 'gleich']; };
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
-<div class="werte">
-<div><h2>COT netto (${p.name})</h2><p class="gross">${zahl(r.netto)}</p><p>${lage}Stand ${de(r.datum)}</p></div>
-<div><h2>COT-Spanne seit ${reports[0].datum.slice(0, 4)}</h2><p class="gross">${zahl(Math.min(...werte))}</p><p>bis ${zahl(Math.max(...werte))}</p></div>
-<div><h2>Nächste runde Marke</h2><p class="gross">${komma(marke, n)}</p><p>${Math.round(Math.abs(kurs - marke) / pip)} Pips vom EZB-Kurs ${komma(kurs, n)}<br>Stand ${de(ezb.datum)}</p></div>
-</div>
-${p.umgekehrt ? `<p class="warn">Hier ist es umgekehrt: Der COT-Wert gilt für die zweite Währung (${p.name}), nicht für den US-Dollar. Ein Plus spricht deshalb für ein <strong>fallendes</strong> ${p.paar}.</p>` : ''}
-<h2>Letzte COT-Reports: ${p.name}</h2>
-<p>Großspekulanten (Non-Commercials) im Future</p>
-${tabelle(['Stand', 'Netto', 'Änderung'], reports.slice(-8).reverse().map((x, i) => { const v = reports.at(-2 - i); return [de(x.datum), zahl(x.netto), (x.netto > v.netto ? '+' : '') + zahl(x.netto - v.netto)]; }))}
-${testteil(p.paar)}
+<h2>Die drei Bedingungen</h2>
+<p>Das Grid wird umgestellt, wenn alle drei gleichzeitig erfüllt sind.</p>
+${tabelle(['Bedingung', 'Regel', 'Stand'], [
+    ['<strong>1. COT-Extremzone</strong>', p.umgekehrt ? 'Unter −120.000: Short-Grid<br>Über +120.000: Long-Grid<br>Neu bestimmt: ±80.000 bis ±100.000' : 'Über +120.000: Short-Grid<br>Unter −120.000: Long-Grid<br>Neu bestimmt: ±80.000 bis ±100.000', `<span class="gross">${zahl(r.netto)}</span><br>${cotStand}<br>Report vom ${de(r.datum)}`],
+    ['<strong>2. Open Interest</strong>', 'Der Kurs macht ein neues Hoch oder Tief, aber das tägliche CME Open Interest fällt um mindestens 2.500 Kontrakte', p.paar === 'EUR/USD' ? '<a href="https://www.cmegroup.com/markets/fx/g10/euro-fx/volume" rel="noopener" target="_blank">Bei der CME nachsehen</a> (Euro-Future 6E, Spalte „Change“; ein Konto ist nicht nötig)' : 'Bei der CME nachsehen'],
+    ['<strong>3. RSI und runde Marke</strong>', 'Tages-RSI (14) über 70 oder unter 30, und der Kurs berührt eine runde Marke (alle 250 Pips)', `RSI: oben im Chart ablesen<br>Nächste Marke: <strong>${komma(marke, n)}</strong><br>${Math.round(Math.abs(kurs - marke) / pip)} Pips vom EZB-Kurs ${komma(kurs, n)} (${de(ezb.datum)})`]])}
+${p.umgekehrt ? `<p class="warn">Hier ist es umgekehrt: Der COT-Wert gilt für die zweite Währung (${p.name}), nicht für den US-Dollar. Deshalb sind Long und Short hier vertauscht.</p>` : ''}
+${p.paar === 'EUR/USD' ? '' : '<p class="warn">Die Grenzen auf den Blättern wurden nur für EUR/USD bestimmt. Für dieses Paar passen sie nicht unbedingt.</p>'}
+<h2>Frühzeichen</h2>
+<h3>COT-Durchschnitt: 3 statt 8 Wochen</h3>
+<p>Der 3-Wochen-Durchschnitt dreht früher als der 8-Wochen-Durchschnitt.</p>
+${tabelle(['Linie', 'Wert', 'zur Vorwoche'], [linie(3), linie(8)])}
+${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 </section>`;
 }
 
-export function seite(cot, ezb) {
+export function seite(cot, ezb, zinsen = []) {
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
 :root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:60rem;margin:0 auto;padding:1.25rem}
-h2{margin-top:2.5rem}.werte{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1.5rem;margin:1.5rem 0}
-.werte h2{margin:0;font-size:1rem}.gross{font-size:2.4rem;font-weight:700;line-height:1.2;margin:0;font-variant-numeric:tabular-nums}.werte p{margin:0}
-.breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
+h2{margin-top:2.5rem}.gross{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums}.breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
 select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
-summary{font-weight:700;padding:.75rem 0;cursor:pointer}.warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
+.warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>Forex Info</h1>
-<p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst. Beim Wechsel des Währungspaars stellen sich Chart, COT-Grenze und Testergebnisse mit um.</p>
+<p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
 <p id="alt" class="warn" hidden>Achtung: Die COT-Daten oder EZB-Kurse sind veraltet. Ein Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>
 <p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
-${PAARE.map(p => abschnitt(p, cot, ezb)).join('\n')}
-<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Test: Kurse von HistData.com. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
+${PAARE.map(p => abschnitt(p, cot, ezb, zinsen)).join('\n')}
+<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Zinsen: Deutsche Bundesbank (Zinsstrukturkurve, 2 Jahre) und US-Finanzministerium, Differenz selbst berechnet. Älterer Test: Kurse von HistData.com. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
 <script>
 const wahl = document.getElementById('paar');
 function zeige() {
@@ -175,8 +170,9 @@ if (Date.now() - Date.parse("${cot['099741'].at(-1).datum}") > 14 * 864e5 || Dat
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [cot, kurse] = await Promise.all([ladeCot(), ladeKurse()]);
+  const [cot, kurse, zinsen] = await Promise.all([ladeCot(), ladeKurse(), ladeZinsen()]);
   for (const p of PAARE) console.log(p.paar, p.kurs(kurse).toFixed(4), cot[p.code].at(-1), cot[p.code].length);
   fs.mkdirSync('seite', { recursive: true });
-  fs.writeFileSync('seite/index.html', seite(cot, kurse));
+  fs.writeFileSync('seite/index.html', seite(cot, kurse, zinsen));
+  console.log('Zinsen', zinsen.at(-1));
 }

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>COT-Signal EUR/USD</title><style>
+:root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:44rem;margin:0 auto;padding:1.25rem}
+.signal{font-size:4rem;font-weight:700;line-height:1.1;margin:.5rem 0}h2{margin-top:2.5rem}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .25rem;border-bottom:1px solid #8886}
+.warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
+<h1>COT-Signal EUR/USD</h1>
+<p id="alt" class="warn" hidden>Achtung: Diese Daten sind älter als 12 Tage. Der Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
+<p class="signal">Noch offen</p>
+<p>Kurse bis 15.05.2003, COT-Report Stand 16.12.2026.<br>Seite aktualisiert: 26.12.2026</p>
+<h2>Bedingungen heute</h2>
+<table><thead><tr><th scope="col">Bedingung</th><th scope="col">Wert</th><th scope="col">für Long</th><th scope="col">für Sell</th></tr></thead><tbody><tr><td>COT netto unter −100.000 / über +100.000</td><td>-80.294</td><td>nicht erfüllt</td><td>nicht erfüllt</td></tr></tbody></table>
+<p>Ein neues Signal entsteht, wenn alle drei am selben Tag erfüllt sind. Bis dahin bleibt das alte gültig.</p>
+<h2>Backtest</h2>
+<p class="warn">Die Kursdaten sind noch nicht vollständig geladen. Das aktuelle Signal steht deshalb noch nicht fest, und der Backtest reicht nur bis zum angegebenen Datum.</p>
+<p>Noch kein Ergebnis.</p>
+<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss, 1 Pip Kosten je Trade.</p>
+<p>Nicht enthalten: Swap und Margin sowie die Bedingung Open Interest (keine freie Datenquelle). Swap kann das Ergebnis deutlich verschlechtern. Verspätete Reports, etwa bei einem US-Shutdown, gelten im Test zu früh. Ein gutes Ergebnis in der Vergangenheit ist keine Garantie.</p>
+<h2>Signalwechsel</h2>
+<table><thead><tr><th scope="col">Datum</th><th scope="col">Signal</th><th scope="col">Marke</th><th scope="col">RSI</th><th scope="col">COT netto</th></tr></thead><tbody></tbody></table>
+<script>if(Date.now()-Date.parse("2026-12-16")>12*864e5)document.getElementById("alt").hidden=false</script>
+</body></html>

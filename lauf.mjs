@@ -30,14 +30,14 @@ export function cotZeilen(csv) {
   });
 }
 
-export function ezbKurse(csv) { // letzter Tag, an dem alle Waehrungen da sind
+export function ezbKurse(csv) { // Tage, an denen alle Waehrungen da sind
   const [kopf, ...zeilen] = csv.trim().split(/\r?\n/).map(z => z.split(','));
   const [w, d, v] = ['CURRENCY', 'TIME_PERIOD', 'OBS_VALUE'].map(n => { const i = kopf.indexOf(n); if (i < 0) throw Error('EZB-Spalte fehlt: ' + n); return i; });
   const tage = {};
-  for (const z of zeilen) if (Number(z[v]) > 0) (tage[z[d]] ??= {})[z[w]] = Number(z[v]);
-  const datum = Object.keys(tage).sort().findLast(t => WAEHRUNGEN.every(x => tage[t][x]));
-  if (!datum) throw Error('EZB-Kurse unvollstaendig');
-  return { datum, ...tage[datum] };
+  for (const z of zeilen) if (Number(z[v]) > 0) (tage[z[d]] ??= { datum: z[d] })[z[w]] = Number(z[v]);
+  const alle = Object.values(tage).filter(t => WAEHRUNGEN.every(x => t[x])).sort((a, b) => a.datum < b.datum ? -1 : 1);
+  if (!alle.length) throw Error('EZB-Kurse unvollstaendig');
+  return alle;
 }
 
 // Durchschnitt der letzten n Wochen, v Wochen zurueck. Seit Mitte Dezember 2026 gibt es zwei Reports je Woche, hier zaehlt nur der mit Stand Mittwoch.
@@ -76,7 +76,7 @@ async function ladeCot() {
 }
 
 async function ladeKurse() {
-  const csv = await hole(`https://data-api.ecb.europa.eu/service/data/EXR/D.${WAEHRUNGEN.join('+')}.EUR.SP00.A?lastNObservations=10&format=csvdata`);
+  const csv = await hole(`https://data-api.ecb.europa.eu/service/data/EXR/D.${WAEHRUNGEN.join('+')}.EUR.SP00.A?startPeriod=2003-01-01&detail=dataonly&format=csvdata`);
   if (!csv) throw Error('EZB liefert keine Kurse');
   return ezbKurse(csv.toString());
 }
@@ -104,23 +104,44 @@ const de = d => d.split('-').reverse().join('.'), zahl = x => (x < 0 ? '−' : '
 const komma = (x, n) => x.toFixed(n).replace('.', ',');
 const tabelle = (kopf, zeilen) => `<div class="breit"><table><thead><tr>${kopf.map(k => `<th scope="col">${k}</th>`).join('')}</tr></thead><tbody>${zeilen.map(z => `<tr>${z.map(f => `<td>${f}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-// Vom Blatt "Parameter neu bestimmt", EUR/USD 2022-2026
-const BLATT = [['01.02.2023', '1,1000', '70,7', '+134.349', '33 Pips', '07.02.2023'], ['18.07.2023', '1,1250', '73,2', '+140.162', '25 Pips', '28.07.2023'], ['28.11.2023', '1,1000', '71,5', '+129.654', '140 Pips', '14.02.2024'],
-  ['27.06.2025', '1,1750', '71,0', '+111.135', '80 Pips', '30.07.2025'], ['27.01.2026', '1,2000', '77,8', '+111.695', '81 Pips', '02.03.2026']];
+// Einmalig gerechnet (wechsel.mjs): COT ±80.000, RSI 70/30, Marke alle 250 Pips. Sell und Long immer im Wechsel, kein Kursziel.
+const { geprueftBis, signale: SIGNALE } = JSON.parse(fs.readFileSync(new URL('wechsel.json', import.meta.url)));
+
+// Laufende Phase: neues Tief oder Hoch seit der letzten Pruefung aus den EZB-Tageskursen nachtragen
+export function nachgetragen(signale, p, verlauf) {
+  return signale.map(x => {
+    if (x.bis) return x;
+    const neu = { ...x };
+    for (const e of verlauf) if (e.datum > geprueftBis) { const k = p.kurs(e); if (k < neu.tief[1]) neu.tief = [e.datum, k, true]; if (k > neu.hoch[1]) neu.hoch = [e.datum, k, true]; }
+    return neu;
+  });
+}
+
+function signalteil(p, verlauf) {
+  const l = nachgetragen(SIGNALE[p.paar], p, verlauf), n = p.pip ? 2 : 4, punkt = ([d, k, ezb]) => `${de(d)}<br>${komma(k, n)}${ezb ? '*' : ''}`;
+  if (!l.length) return `<h2>Signale seit 2003: ${p.paar}</h2><div class="verlauf"></div><p>Bei diesem Paar gab es kein Signal: Der COT-Wert lag nie über +80.000 oder unter −80.000.</p>`;
+  const gegen = x => Math.round((x.dir > 0 ? x.kurs - x.tief[1] : x.hoch[1] - x.kurs) / (p.pip ?? 0.0001)), schlimm = l.reduce((a, b) => gegen(b) > gegen(a) ? b : a);
+  return `<h2>Signale seit 2003: ${p.paar}</h2>
+<p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
+<div class="verlauf"></div>
+${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
+<p>Regel: COT über +80.000 oder unter −80.000, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
+<p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung. Signale geprüft bis ${de(geprueftBis)}, neue kommen nicht automatisch dazu.</p>`;
+}
+
 const EUR_TEIL = zinsen => `<h3>Zinsdifferenz (DE02Y − US02Y)</h3>
 <p>Der Zinsunterschied zwischen 2-jährigen deutschen und US-Staatsanleihen läuft dem EUR/USD oft 3 bis 10 Handelstage voraus. Dreht die Linie, kann das ein Frühzeichen sein.</p>
 ${zinsen.length > 1 ? tabelle(['Tag', 'Deutschland', 'USA', 'Differenz', 'zum Vortag'], zinsen.slice(1).map((z, i) => { const v = Math.round((z.diff - zinsen[i].diff) * 100) / 100; return [de(z.datum), komma(z.de, 2) + ' %', komma(z.us, 2) + ' %', '<strong>' + komma(z.diff, 2).replace('-', '−') + '</strong>', v > 0 ? 'steigt (+' + komma(v, 2) + ')' : v < 0 ? 'fällt (−' + komma(-v, 2) + ')' : 'gleich']; }).reverse()) : '<p>Die Zinsdaten sind gerade nicht abrufbar.</p>'}
-<h2>Die fünf Signale vom Blatt</h2>
-<p>EUR/USD 2022 bis 2026 mit COT ±80.000 bis ±100.000, RSI 70/30 und runden Marken alle 250 Pips. Alle fünf waren Short.</p>
-${tabelle(['Datum', 'Marke', 'RSI', 'COT netto', 'Max. Gegenlauf', '+300 Pips erreicht'], BLATT)}
-<p class="warn"><strong>Vorsicht:</strong> Das Blatt sagt selbst, dass fünf Signale eine sehr kleine Stichprobe sind und die Werte im Nachhinein angepasst wurden. Ein Long-Signal kam darin nie vor. Im Test mit älteren Kursen (2003 bis 2021) waren 7 von 11 Signalen falsch.</p>`;
+`;
 
-function abschnitt(p, cot, ezb, zinsen) {
+function abschnitt(p, cot, verlauf, zinsen) {
+  const ezb = verlauf.at(-1);
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
   const seite = (p.umgekehrt ? -r.netto : r.netto) > 0 ? 'Short-Grid' : 'Long-Grid', betrag = Math.abs(r.netto);
   const cotStand = [80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>');
   const linie = n => { const a = schnitt(reports, n), b = schnitt(reports, n, 1); return [`${n}-Wochen-Durchschnitt`, zahl(a), a > b ? 'steigt' : a < b ? 'fällt' : 'gleich']; };
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
+${signalteil(p, verlauf)}
 <h2>Die drei Bedingungen</h2>
 <p>Das Grid wird umgestellt, wenn alle drei gleichzeitig erfüllt sind.</p>
 ${tabelle(['Bedingung', 'Regel', 'Stand'], [
@@ -137,13 +158,18 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 </section>`;
 }
 
-export function seite(cot, ezb, zinsen = []) {
+const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
+export function seite(cot, verlauf, zinsen = []) {
+  const ezb = verlauf.at(-1), wochen = verlauf.filter((e, i) => i === verlauf.length - 1 || woche(e.datum) !== woche(verlauf[i + 1].datum)); // letzter Kurs je Woche
+  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)), signale: nachgetragen(SIGNALE[p.paar], p, verlauf) }])) };
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
 :root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:60rem;margin:0 auto;padding:1.25rem}
 h2{margin-top:2.5rem}.gross{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums}.breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
 select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
+:root{--long:#257de0;--sell:#f47230;--linie:#666;--gitter:#e7e7e7}@media(prefers-color-scheme:dark){:root{--long:#338ced;--sell:#e76624;--linie:#9c9c9c;--gitter:#303030}}
+.long{color:var(--long)}.sell{color:var(--sell)}.legende{margin-bottom:.25rem}.verlauf{height:26rem;margin-bottom:1rem}.verlauf svg{display:block;touch-action:pan-y}.verlauf text{font-size:14px;fill:CanvasText}
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>Forex Info</h1>
 <p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
@@ -151,12 +177,49 @@ select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#cha
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>
 <p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
-${PAARE.map(p => abschnitt(p, cot, ezb, zinsen)).join('\n')}
-<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Zinsen: Deutsche Bundesbank (Zinsstrukturkurve, 2 Jahre) und US-Finanzministerium, Differenz selbst berechnet. Älterer Test: Kurse von HistData.com. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
+${PAARE.map(p => abschnitt(p, cot, verlauf, zinsen)).join('\n')}
+<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Zinsen: Deutsche Bundesbank (Zinsstrukturkurve, 2 Jahre) und US-Finanzministerium, Differenz selbst berechnet. Signale: Kurse von HistData.com, ab 14.11.2026 Tageschart von TradingView (FXCM). Chart mit Signalen: EZB-Kurse, einer je Woche. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
 <script>
-const wahl = document.getElementById('paar');
+const wahl = document.getElementById('paar'), DATEN = ${JSON.stringify(daten)};
+const datum = t => new Date(t * 864e5).toISOString().slice(0, 10).split('-').reverse().join('.');
+function zeichne() { // eigener Chart: in den TradingView-Chart lassen sich hier keine Markierungen setzen
+  const box = document.querySelector('section:not([hidden]) .verlauf'), { n, kurse, signale } = DATEN.paare[wahl.value], T = DATEN.tage;
+  const B = box.clientWidth, H = box.clientHeight, L = 58, R = B - 14, O = 30, U = H - 28, tag = d => Date.parse(d) / 864e5, zahl = k => k.toFixed(n).replace('.', ',');
+  const alle = kurse.concat(signale.flatMap(s => [s.tief[1], s.hoch[1]])), min = Math.min(...alle), max = Math.max(...alle);
+  const x = t => L + (t - T[0]) / (T.at(-1) - T[0]) * (R - L), y = k => O + 22 + (max - k) / (max - min) * (U - O - 44);
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  const neu = (art, eig, text) => { const e = document.createElementNS(NS, art); for (const k in eig) e.setAttribute(k, eig[k]); if (text) e.textContent = text; svg.append(e); return e; };
+  svg.setAttribute('width', B); svg.setAttribute('height', H); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', wahl.value + ' seit 2003 mit Signalen: ' + (signale.map(s => (s.dir > 0 ? 'Long ' : 'Sell ') + datum(tag(s.datum))).join(', ') || 'keine'));
+  const schritt = [0.02, 0.05, 0.1, 0.2, 0.5, 5, 10, 20, 50].find(q => (max - min) / q <= 6);
+  for (let k = Math.ceil(min / schritt) * schritt; k <= max; k += schritt) { neu('line', { x1: L, x2: R, y1: y(k), y2: y(k), stroke: 'var(--gitter)' }); neu('text', { x: L - 8, y: y(k) + 5, 'text-anchor': 'end' }, k.toFixed(schritt < 1 ? 2 : 0).replace('.', ',')); }
+  for (let j = 2005; j <= new Date().getFullYear(); j += 5) { const t = tag(j + '-01-01'); neu('line', { x1: x(t), x2: x(t), y1: U, y2: U + 5, stroke: 'var(--linie)' }); neu('text', { x: x(t), y: H - 6, 'text-anchor': 'middle' }, j); }
+  neu('path', { d: 'M' + kurse.map((k, i) => x(T[i]).toFixed(1) + ' ' + y(k).toFixed(1)).join('L'), fill: 'none', stroke: 'var(--linie)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' });
+  const belegt = [];
+  const schrift = (px, py, text, fett) => { // weglassen statt ueberlappen, die Tabelle nennt alle Werte
+    const b = text.length * 7.6, platz = [0, -b / 2, b / 2, -b / 2 - 16, b / 2 + 16].flatMap(v => [0, fett ? 18 : 0].map(h => { const l = Math.min(Math.max(px + v - b / 2, L), R - b), u = py + h * Math.sign(py - y(kurse.at(-1))); return [l, u - 13, l + b, u + 4]; }));
+    const k = platz.find(k => !belegt.some(q => k[0] < q[2] && k[2] > q[0] && k[1] < q[3] && k[3] > q[1])) ?? (fett ? platz[0] : null);
+    if (!k) return;
+    const l = k[0]; py = k[3] - 4; belegt.push(k); neu('text', { x: l, y: py, stroke: 'Canvas', 'stroke-width': 4, 'paint-order': 'stroke', ...(fett && { 'font-weight': 700 }) }, text);
+  };
+  const orte = signale.map(s => { const px = x(tag(s.datum)), py = y(s.kurs) + (s.dir > 0 ? 14 : -14); belegt.push([px - 10, py - 10, px + 10, py + 10]); return [s, px, py]; });
+  for (const s of signale) for (const [d, k] of [s.tief, s.hoch]) belegt.push([x(tag(d)) - 6, y(k) - 6, x(tag(d)) + 6, y(k) + 6]);
+  for (const [s, px, py] of orte) schrift(px, py + (s.dir > 0 ? 26 : -16), (s.dir > 0 ? 'Long ' : 'Sell ') + datum(tag(s.datum)), true);
+  for (const s of signale) for (const [name, [d, k], v] of [['Tief', s.tief, 20], ['Hoch', s.hoch, -10]]) {
+    neu('circle', { cx: x(tag(d)), cy: y(k), r: 4.5, fill: 'Canvas', stroke: 'CanvasText', 'stroke-width': 2 }); schrift(x(tag(d)), y(k) + v, name + ' ' + d.slice(5, 7) + '/' + d.slice(0, 4));
+  }
+  for (const [s, px, py] of orte) neu('path', { d: s.dir > 0 ? \`M\${px} \${py - 9}l9 16h-18z\` : \`M\${px} \${py + 9}l9 -16h-18z\`, fill: s.dir > 0 ? 'var(--long)' : 'var(--sell)', stroke: 'Canvas', 'stroke-width': 2, 'paint-order': 'stroke' });
+  const strich = neu('line', { y1: O, y2: U, stroke: 'var(--linie)', visibility: 'hidden' }), wert = neu('text', { x: L, y: 16, 'font-weight': 700 }, 'Chart antippen: Kurs an diesem Tag');
+  svg.onpointermove = svg.onpointerdown = e => {
+    const t = T[0] + (e.clientX - svg.getBoundingClientRect().left - L) / (R - L) * (T.at(-1) - T[0]); let i = T.findIndex(q => q >= t); if (i < 0) i = T.length - 1; if (i && t - T[i - 1] < T[i] - t) i--;
+    strich.setAttribute('x1', x(T[i])); strich.setAttribute('x2', x(T[i])); strich.setAttribute('visibility', 'visible'); wert.textContent = zahl(kurse[i]) + ' am ' + datum(T[i]);
+  };
+  box.replaceChildren(svg);
+}
+let breite = innerWidth; addEventListener('resize', () => { if (innerWidth !== breite) { breite = innerWidth; zeichne(); } });
 function zeige() {
   for (const a of document.querySelectorAll('[data-paar]')) a.hidden = a.dataset.paar !== wahl.value;
+  zeichne();
   const k = document.createElement('div'), w = document.createElement('div'), s = document.createElement('script');
   k.className = 'tradingview-widget-container'; w.className = 'tradingview-widget-container__widget'; w.style.height = '100%';
   s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js'; s.async = true;
@@ -171,7 +234,7 @@ if (Date.now() - Date.parse("${cot['099741'].at(-1).datum}") > 14 * 864e5 || Dat
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cot, kurse, zinsen] = await Promise.all([ladeCot(), ladeKurse(), ladeZinsen()]);
-  for (const p of PAARE) console.log(p.paar, p.kurs(kurse).toFixed(4), cot[p.code].at(-1), cot[p.code].length);
+  for (const p of PAARE) console.log(p.paar, p.kurs(kurse.at(-1)).toFixed(4), cot[p.code].at(-1), cot[p.code].length);
   fs.mkdirSync('seite', { recursive: true });
   fs.writeFileSync('seite/index.html', seite(cot, kurse, zinsen));
   console.log('Zinsen', zinsen.at(-1));

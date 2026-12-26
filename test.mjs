@@ -21,7 +21,7 @@ assert.ok(html.includes('−100.008') && html.includes('1,1000') && html.include
 const w = [[1, '2026-12-08'], [2, '2026-12-14'], [6, '2026-12-16'], [99, '2026-12-21']].map(([netto, datum]) => ({ datum, netto }));
 assert.equal(schnitt(w, 2), 3.5); assert.equal(schnitt(w, 1, 1), 1);
 // Minus: Long-Grid, bei USD vorn vertauscht; ±80.000 und ±100.000 erreicht, ±120.000 nicht
-assert.equal(html.split('<strong>erreicht</strong> (Long-Grid)').length, 1 + 4 * 2);
+assert.equal(html.split('<strong>erreicht</strong> (Long-Grid)').length, 1 + 4 * 2 + 1); // EUR/USD zusaetzlich ±60.000
 assert.equal(html.split('<strong>erreicht</strong> (Short-Grid)').length, 1 + 3 * 2);
 assert.equal(html.split('±120.000: nicht erreicht').length, 8);
 // Signale: im Wechsel, Tief/Hoch passen, laufende Phase wird nachgetragen, abgeschlossene nicht
@@ -30,11 +30,11 @@ for (const l of Object.values(signale)) l.forEach((x, i) => {
   assert.ok(!i || x.dir === -l[i - 1].dir && x.datum === l[i - 1].bis);
   assert.ok(x.tief[1] <= x.kurs && x.kurs <= x.hoch[1] && x.tief[0] >= x.datum && x.hoch[0] >= x.datum);
 });
-assert.deepEqual(signale['EUR/USD'].map(x => [x.datum, x.dir]), [['2007-09-28', -1], ['2010-05-06', 1], ['2017-07-20', -1], ['2026-11-19', 1]]);
+assert.deepEqual(signale['EUR/USD'].map(x => [x.datum, x.dir]), [['2006-05-05', -1], ['2010-05-06', 1], ['2011-04-27', -1], ['2011-10-03', 1], ['2013-10-22', -1], ['2014-07-22', 1], ['2017-07-20', -1], ['2025-01-02', 1], ['2025-04-03', -1], ['2026-10-05', 1]]);
 const nach = nachgetragen(anfang, PAARE[0], [{ datum: '2026-12-01', USD: 0.5 }, { datum: '2027-01-04', USD: 1.05 }, { datum: '2027-01-05', USD: 1.06 }]);
-assert.deepEqual(nach.at(-1).tief, ['2027-01-04', 1.05, true]); assert.equal(nach[2].tief[1], 0.95357); assert.equal(nach.at(-1).hoch[1], 1.10101);
+assert.deepEqual(nach.at(-1).tief, ['2027-01-04', 1.05, true]); assert.equal(nach[6].tief[1], 0.95357); assert.equal(nach.at(-1).hoch[1], signale['EUR/USD'].at(-1).hoch[1]);
 assert.equal(html.split('bisher kein Signal:').length, 3); // CHF, NZD
-assert.ok(html.includes('Long vom 06.05.2010 lief der Kurs bis zu 2.285 Pips'));
+assert.ok(html.includes('Sell vom 05.05.2006 lief der Kurs bis zu 3.307 Pips'));
 assert.ok(!/Angepasst|Verlustgrenze|80\.000 € Start/.test(html));
 assert.equal(html.split('Hier ist es umgekehrt').length, 4);
 assert.ok(html.includes('kein Handelssignal') && !/undefined|NaN/.test(html));
@@ -52,7 +52,10 @@ const lauf = (netto, bis = tagX(55), heute = tagX(69), datum = tagX(47), p = PAA
 const neu = lauf(90000);
 assert.deepEqual(neu.l.map(x => [x.datum, x.dir, x.bis]), [[undefined, 1, tagX(60)], [tagX(60), -1, null]]);
 assert.equal(neu.bis, tagX(68)); assert.deepEqual(neu.l[0].hoch, [tagX(60), 1.1501]); assert.equal(neu.l[1].marke, 1.15); assert.ok(neu.l[1].rsi > 70 && neu.l[1].hoch[1] === 1.1501);
-assert.equal(lauf(80000).l.length, 1); // Grenze muss ueberschritten sein
+assert.equal(lauf(60000).l.length, 1); assert.equal(lauf(60001).l.length, 2); // EUR/USD: Grenze muss ueberschritten sein
+assert.equal(lauf(80000, tagX(55), tagX(69), tagX(47), PAARE[1]).l.length, 1); assert.equal(lauf(80001, tagX(55), tagX(69), tagX(47), PAARE[1]).l.length, 2);
+assert.equal(html.split('Update vom 26.12.2026').length, 2);
+assert.equal(html.split('COT über +60.000').length, 2); assert.equal(html.split('COT über +80.000').length, 5);
 assert.equal(lauf(-90000).l.length, 1); // COT passt nicht zum RSI
 assert.equal(lauf(90000, tagX(55), tagX(60)).l.length, 1); // Tag noch nicht fertig
 assert.equal(lauf(90000, tagX(55), tagX(69), tagX(35)).l.length, 1); // Report zu alt

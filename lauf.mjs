@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
+// grenze: COT-Grenze fuer die Signale, sonst 80.000. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
 export const PAARE = [
-  { paar: 'EUR/USD', code: '099741', name: 'Euro', kurs: e => e.USD },
+  { paar: 'EUR/USD', code: '099741', name: 'Euro', kurs: e => e.USD, grenze: 60000 },
   { paar: 'GBP/USD', code: '096742', name: 'Britisches Pfund', kurs: e => e.USD / e.GBP },
   { paar: 'USD/JPY', code: '097741', name: 'Japanischer Yen', kurs: e => e.JPY / e.USD, umgekehrt: true, pip: 0.01 },
   { paar: 'USD/CHF', code: '092741', name: 'Schweizer Franken', kurs: e => e.CHF / e.USD, umgekehrt: true },
@@ -111,9 +111,9 @@ export function tageskurse(json) {
   }).filter(k => new Date(k.datum).getUTCDay() % 6).sort((a, b) => a.datum < b.datum ? -1 : 1);
 }
 
-// Prueft jeden fertigen Tag seit der letzten Pruefung. Gleiche Regel wie wechsel.mjs: COT ±80.000, RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
+// Prueft jeden fertigen Tag seit der letzten Pruefung. Gleiche Regel wie wechsel.mjs: COT ±80.000 (EUR/USD ±60.000), RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
 export function fortschreiben(p, stand, reports, kurse, heute) {
-  const l = stand.signale[p.paar], schritt = 250 * (p.pip ?? 0.0001), stellen = p.pip ? 3 : 5, tag = d => Date.parse(d) / 864e5;
+  const l = stand.signale[p.paar], g = p.grenze ?? 80000, schritt = 250 * (p.pip ?? 0.0001), stellen = p.pip ? 3 : 5, tag = d => Date.parse(d) / 864e5;
   const berichte = reports.filter(wochenbericht).map(r => ({ ...r, ab: tag(r.datum) + 7 - new Date(r.datum).getUTCDay() })); // gilt ab dem Sonntag nach dem Stichtag
   let auf = 0, ab = 0;
   kurse.forEach((k, i) => { // RSI(14) nach Wilder
@@ -125,7 +125,7 @@ export function fortschreiben(p, stand, reports, kurse, heute) {
     if (offen && k.h > offen.hoch[1]) offen.hoch = [k.datum, k.h];
     stand.geprueftBis[p.paar] = k.datum;
     if (!r || tag(k.datum) - tag(r.datum) > 28 || marke < k.l - 1e-9) return;
-    const netto = p.umgekehrt ? -r.netto : r.netto, dir = netto > 80000 && rsi > 70 ? -1 : netto < -80000 && rsi < 30 ? 1 : 0;
+    const netto = p.umgekehrt ? -r.netto : r.netto, dir = netto > g && rsi > 70 ? -1 : netto < -g && rsi < 30 ? 1 : 0;
     if (!dir || dir === offen?.dir) return;
     if (offen) offen.bis = k.datum;
     l.push({ datum: k.datum, dir, kurs: k.c, rsi: +rsi.toFixed(1), netto: r.netto, marke: +marke.toFixed(stellen), tief: [k.datum, k.l], hoch: [k.datum, k.h], bis: null });
@@ -172,7 +172,7 @@ function signalteil(p, verlauf, stand) {
 <p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
 <div class="verlauf"></div>
 ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
-<p>Regel: COT über +80.000 oder unter −80.000, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
+<p>Regel: COT über +${zahl(p.grenze ?? 80000)} oder unter −${zahl(p.grenze ?? 80000)}, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${p.grenze ? ` Die Grenze ±${zahl(p.grenze)} wurde nachträglich gewählt, damit das Hoch von 2011 erfasst wird. Auf dem Blatt stehen ±80.000 bis ±100.000.` : ''}${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
 <p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung.</p>
 <p>${pruefung}</p>`;
 }
@@ -186,7 +186,7 @@ function abschnitt(p, cot, verlauf, zinsen, stand) {
   const ezb = verlauf.at(-1);
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
   const seite = (p.umgekehrt ? -r.netto : r.netto) > 0 ? 'Short-Grid' : 'Long-Grid', betrag = Math.abs(r.netto);
-  const cotStand = [80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>');
+  const cotStand = [...(p.grenze ? [p.grenze] : []), 80000, 100000, 120000].map(g => `±${zahl(g)}: ${betrag > g ? `<strong>erreicht</strong> (${seite})` : 'nicht erreicht'}`).join('<br>');
   const linie = n => { const a = schnitt(reports, n), b = schnitt(reports, n, 1); return [`${n}-Wochen-Durchschnitt`, zahl(a), a > b ? 'steigt' : a < b ? 'fällt' : 'gleich']; };
   return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
 ${signalteil(p, verlauf, stand)}
@@ -206,6 +206,13 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 </section>`;
 }
 
+const UPDATE = `<details><summary><strong>Update vom 26.12.2026:</strong> Was ist neu?</summary><ul>
+<li>Neu ist die Tabelle mit allen Signalen seit 2003: Datum, Kurs, Tiefpunkt und Hochpunkt danach.</li>
+<li>Die Signale sind in einem eigenen Chart unter dem Live-Chart eingezeichnet.</li>
+<li>Sell und Long wechseln sich immer ab. 300 Pips Gewinn sind keine Bedingung mehr.</li>
+<li>EUR/USD: Die COT-Grenze für die Signale ist jetzt ±60.000 statt ±80.000. Dadurch sind es 10 statt 4 Signale, neu ist zum Beispiel das Sell vom 27.04.2011. Das letzte Long ist jetzt vom 05.10.2026 statt vom 19.11.2026.</li>
+<li>Bei den anderen Paaren bleibt die Grenze bei ±80.000.</li></ul></details>`;
+
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
 export function seite(cot, verlauf, zinsen = [], stand = ANFANG) {
   const ezb = verlauf.at(-1), wochen = verlauf.filter((e, i) => i === verlauf.length - 1 || woche(e.datum) !== woche(verlauf[i + 1].datum)); // letzter Kurs je Woche
@@ -215,12 +222,13 @@ export function seite(cot, verlauf, zinsen = [], stand = ANFANG) {
 <meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
 :root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:60rem;margin:0 auto;padding:1.25rem}
 h2{margin-top:2.5rem}.gross{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums}.breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
-select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
+select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}details{margin-bottom:1rem}summary{cursor:pointer;padding:.5rem 0}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
 :root{--long:#257de0;--sell:#f47230;--linie:#666;--gitter:#e7e7e7}@media(prefers-color-scheme:dark){:root{--long:#338ced;--sell:#e76624;--linie:#9c9c9c;--gitter:#303030}}
 .long{color:var(--long)}.sell{color:var(--sell)}.legende{margin-bottom:.25rem}.verlauf{height:26rem;margin-bottom:1rem}.verlauf svg{display:block;touch-action:pan-y}.verlauf text{font-size:14px;fill:CanvasText}
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>Forex Info</h1>
 <p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
+${UPDATE}
 <p id="alt" class="warn" hidden>Achtung: Die COT-Daten oder EZB-Kurse sind veraltet. Ein Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>
@@ -245,7 +253,7 @@ function zeichne() { // eigener Chart: in den TradingView-Chart lassen sich hier
   neu('path', { d: 'M' + kurse.map((k, i) => x(T[i]).toFixed(1) + ' ' + y(k).toFixed(1)).join('L'), fill: 'none', stroke: 'var(--linie)', 'stroke-width': 1.5, 'stroke-linejoin': 'round' });
   const belegt = [];
   const schrift = (px, py, text, fett) => { // weglassen statt ueberlappen, die Tabelle nennt alle Werte
-    const b = text.length * 7.6, platz = [0, -b / 2, b / 2, -b / 2 - 16, b / 2 + 16].flatMap(v => [0, fett ? 18 : 0].map(h => { const l = Math.min(Math.max(px + v - b / 2, L), R - b), u = py + h * Math.sign(py - y(kurse.at(-1))); return [l, u - 13, l + b, u + 4]; }));
+    const b = text.length * 7.6, reihe = [0, -b / 2, b / 2, -b / 2 - 16, b / 2 + 16], platz = (fett ? [[0, reihe], [-20, reihe.slice(3)] /* neben dem Pfeil */, [18, reihe]] : [[0, reihe]]).flatMap(([h, vs]) => vs.map(v => { const l = Math.min(Math.max(px + v - b / 2, L), R - b), u = py + h * Math.sign(py - y(kurse.at(-1))); return [l, u - 13, l + b, u + 4]; }));
     const k = platz.find(k => !belegt.some(q => k[0] < q[2] && k[2] > q[0] && k[1] < q[3] && k[3] > q[1])) ?? (fett ? platz[0] : null);
     if (!k) return;
     const l = k[0]; py = k[3] - 4; belegt.push(k); neu('text', { x: l, y: py, stroke: 'Canvas', 'stroke-width': 4, 'paint-order': 'stroke', ...(fett && { 'font-weight': 700 }) }, text);
@@ -254,7 +262,7 @@ function zeichne() { // eigener Chart: in den TradingView-Chart lassen sich hier
   for (const s of signale) for (const [d, k] of [s.tief, s.hoch]) belegt.push([x(tag(d)) - 6, y(k) - 6, x(tag(d)) + 6, y(k) + 6]);
   for (const [s, px, py] of orte) schrift(px, py + (s.dir > 0 ? 26 : -16), (s.dir > 0 ? 'Long ' : 'Sell ') + datum(tag(s.datum)), true);
   for (const s of signale) for (const [name, [d, k], v] of [['Tief', s.tief, 20], ['Hoch', s.hoch, -10]]) {
-    neu('circle', { cx: x(tag(d)), cy: y(k), r: 4.5, fill: 'Canvas', stroke: 'CanvasText', 'stroke-width': 2 }); schrift(x(tag(d)), y(k) + v, name + ' ' + d.slice(5, 7) + '/' + d.slice(0, 4));
+    neu('circle', { cx: x(tag(d)), cy: y(k), r: 4.5, fill: 'Canvas', stroke: 'CanvasText', 'stroke-width': 2 }); if (signale.length < 6) schrift(x(tag(d)), y(k) + v, name + ' ' + d.slice(5, 7) + '/' + d.slice(0, 4));
   }
   for (const [s, px, py] of orte) neu('path', { d: s.dir > 0 ? \`M\${px} \${py - 9}l9 16h-18z\` : \`M\${px} \${py + 9}l9 -16h-18z\`, fill: s.dir > 0 ? 'var(--long)' : 'var(--sell)', stroke: 'Canvas', 'stroke-width': 2, 'paint-order': 'stroke' });
   const strich = neu('line', { y1: O, y2: U, stroke: 'var(--linie)', visibility: 'hidden' }), wert = neu('text', { x: L, y: 16, 'font-weight': 700 }, 'Chart antippen: Kurs an diesem Tag');

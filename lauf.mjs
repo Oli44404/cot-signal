@@ -80,6 +80,8 @@ const FRUEHER = [['27.01.2026', 'Sell', 3], ['27.06.2025', 'Sell', 114], ['28.11
   ['22.08.2014', 'Long', 3706], ['15.05.2012', 'Long', 691], ['06.01.2012', 'Long', 94], ['11.05.2010', 'Long', 754]];
 const REGELN = [['Zettel: COT ±100.000, RSI 70/30, Marke', '63.876 €', '79.699 €'], ['Nur COT ±120.000', '64.613 €', '72.268 €'], ['Nur COT ±80.000', 'leer 12/2016', '66.060 €'],
   ['8-Wochen-Durchschnitt', 'leer 11/2007', '134.530 €'], ['3-Wochen-Durchschnitt', 'leer 10/2007', 'leer 09/2022'], ['Änderung zur Vorwoche', 'leer 10/2007', 'leer 09/2022']];
+const GRENZEN = [['keine', '63.876 €', '61.250 €', '–'], ['2.500 €', '56.120 €', '33.307 €', '29-mal'], ['5.000 €', '56.269 €', '37.919 €', '20-mal'], ['10.000 €', '102.568 €', '37.645 €', '10-mal'],
+  ['12.000 €', '72.909 €', '49.243 €', '9-mal'], ['20.000 €', '86.422 €', '46.578 €', '4-mal'], ['30.000 €', '65.782 €', '68.932 €', '2-mal']];
 
 export function seite(cot, kurse) {
   const r = cot.at(-1), k = kurse.at(-1), wert = rsi(kurse.map(x => x.kurs)), marke = Math.round(k.kurs / MARKE) * MARKE;
@@ -112,7 +114,13 @@ ${tabelle(['Datum', 'Richtung', 'Gegenlauf', ''], FRUEHER.map(([d, s, p]) => [d,
 <p>Kontostand am Ende, je nach Regel und Startjahr:</p>
 ${tabelle(['Regel', 'ab 2003', 'nur ab 2022'], REGELN)}
 <p>Mit der Regel vom Zettel lag der größte Zwischenverlust bei <strong>61.250 €</strong> (ab 2003) und 21.065 € (ab 2022).</p>
-<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss, 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>
+<h2>Das Grid mit Verlustgrenze</h2>
+<p>Regel vom Zettel ab 2003. Sind alle offenen Trades zusammen so weit im Minus, wird alles geschlossen und auf das nächste Signal gewartet.</p>
+${tabelle(['Grenze', 'Kontostand am Ende', 'Größter Zwischenverlust', 'Ausgelöst'], GRENZEN)}
+<p class="warn"><strong>Auch die beste Grenze macht das Grid nicht sicher.</strong> Bei 10.000 € fehlten zwischendurch fast 38.000 €. Schon bei 12.000 € statt 10.000 € wird das Ergebnis viel schlechter, das spricht für Glück. Der Gewinn entspricht etwa 1,5 % pro Jahr, und der Swap geht davon noch ab.</p>
+<p>Vor echtem Geld länger im Demokonto testen, mit den Swap-Kosten des eigenen Brokers.</p>
+<h2>Annahmen im Test</h2>
+<p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss (außer in der Tabelle mit Verlustgrenze), 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>
 <p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurs der Europäischen Zentralbank (EZB), RSI und Abstand selbst berechnet. Test: Kurse von HistData.com. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
 <script>if(Date.now()-Date.parse("${r.datum}")>14*864e5||Date.now()-Date.parse("${k.datum}")>6*864e5)document.getElementById("alt").hidden=false</script>
 </body></html>`;

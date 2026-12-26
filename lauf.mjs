@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// grenze: eigene COT-Regel fuer die Signale (siehe richtung), sonst ±80.000. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
+// grenze: eigene COT-Regel fuer die Signale (siehe fortschreiben), sonst ±80.000. kurs: aus den EZB-Kursen (Waehrung je Euro). umgekehrt: COT zaehlt die Waehrung, das Paar beginnt aber mit USD.
 export const PAARE = [
   { paar: 'EUR/USD', code: '099741', name: 'Euro', kurs: e => e.USD, grenze: 60000 },
   { paar: 'GBP/USD', code: '096742', name: 'Britisches Pfund', kurs: e => e.USD / e.GBP },
@@ -119,7 +119,8 @@ export function tageskurse(json) {
 }
 
 // Prueft jeden fertigen Tag seit der letzten Pruefung. Regel: COT, RSI 70/30, Marke alle 250 Pips, Sell und Long im Wechsel.
-// COT: ±80.000. EUR/USD: Long unter -60.000 im unteren Fuenftel der 3-Jahres-Lage. Sell ueber +80.000, ab +60.000 nur im oberen Fuenftel und am 12-Monats-Hoch der EZB-Kurse.
+// COT: ±80.000. EUR/USD: Long unter -60.000 im unteren Fuenftel der 3-Jahres-Lage. Sell ueber +100.000 oder am 12-Monats-Hoch der EZB-Kurse,
+// wenn COT ab +60.000 im oberen Fuenftel liegt oder von ueber +80.000 (letzte 26 Reports) auf unter ein Drittel gefallen ist.
 export function fortschreiben(p, stand, reports, kurse, heute, verlauf) {
   const jahreshoch = d => {
     const von = new Date(Date.parse(d) - 365 * 864e5).toISOString().slice(0, 10), f = verlauf.filter(e => e.datum >= von && e.datum < d).map(p.kurs);
@@ -139,7 +140,8 @@ export function fortschreiben(p, stand, reports, kurse, heute, verlauf) {
     stand.geprueftBis[p.paar] = k.datum;
     if (!r || tag(k.datum) - tag(r.datum) > 28 || marke < k.l - 1e-9) return;
     const netto = p.umgekehrt ? -r.netto : r.netto, fuenftel = () => lage(berichte.slice(0, n + 1));
-    const sell = () => netto > 80000 || netto > g && fuenftel() >= 80 && k.h >= jahreshoch(k.datum), long = () => netto < -g && (!p.grenze || fuenftel() <= 20);
+    const gefallen = () => { const max = Math.max(...berichte.slice(Math.max(0, n - 25), n + 1).map(r => r.netto)); return max > 80000 && netto < max / 3; };
+    const sell = () => p.grenze ? netto > 100000 || (netto > g && fuenftel() >= 80 || gefallen()) && k.h >= jahreshoch(k.datum) : netto > g, long = () => netto < -g && (!p.grenze || fuenftel() <= 20);
     const dir = rsi > 70 && sell() ? -1 : rsi < 30 && long() ? 1 : 0;
     if (!dir || dir === offen?.dir) return;
     if (offen) offen.bis = k.datum;
@@ -189,7 +191,8 @@ function signalteil(p, verlauf, stand) {
 ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
 <p>Regel: ${p.grenze ? 'COT passend (siehe unten)' : 'COT über +80.000 oder unter −80.000'}, Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
 ${p.grenze ? `<ul><li><strong>Long:</strong> COT unter −60.000 und im unteren Fünftel der letzten 3 Jahre.</li>
-<li><strong>Sell:</strong> COT über +80.000. Ab +60.000 nur, wenn der COT im oberen Fünftel der letzten 3 Jahre liegt und der Kurs auf einem 12-Monats-Hoch ist (gemessen an den EZB-Kursen).</li></ul>
+<li><strong>Sell:</strong> COT über +100.000.</li>
+<li><strong>Sell am 12-Monats-Hoch</strong> (gemessen an den EZB-Kursen): COT über +60.000 und im oberen Fünftel der letzten 3 Jahre. Oder der COT lag in den letzten 26 Wochen über +80.000 und ist auf unter ein Drittel davon gefallen.</li></ul>
 <p>Diese COT-Regel wurde nachträglich so gewählt, dass sie zu den bekannten Hochs und Tiefs passt. Ob sie in Zukunft auch passt, ist offen. Auf dem Blatt stehen ±80.000 bis ±100.000.</p>` : ''}
 <p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung.</p>
 <p>${pruefung}</p>`;
@@ -230,6 +233,7 @@ const UPDATE = `<details><summary><strong>Update vom 26.12.2026:</strong> Was is
 <li>Sell und Long wechseln sich immer ab. 300 Pips Gewinn sind keine Bedingung mehr.</li>
 <li>EUR/USD hat eine neue COT-Regel: Signale sind schon ab ±60.000 möglich, aber nur, wenn der COT auch im Vergleich zu den letzten 3 Jahren sehr hoch oder sehr niedrig ist. Die genaue Regel steht unter der Tabelle.</li>
 <li>Neu bei EUR/USD sind zum Beispiel das Sell vom 27.04.2011 und das Long vom 14.01.2015. Das letzte Long ist vom 05.10.2026.</li>
+<li>Das Sell vom 28.09.2007 kommt bei EUR/USD jetzt später: am 27.02.2008 bei 1,5118 statt 1,4270.</li>
 <li>Bei den anderen Paaren bleibt die Grenze bei ±80.000.</li></ul></details>`;
 
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);

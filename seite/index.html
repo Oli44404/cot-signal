@@ -1,24 +1,29 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="apple-mobile-web-app-title" content="EUR/USD Info"><title>EUR/USD Info</title><style>
-:root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:48rem;margin:0 auto;padding:1.25rem}
+<meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
+:root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:60rem;margin:0 auto;padding:1.25rem}
 h2{margin-top:2.5rem}.werte{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1.5rem;margin:1.5rem 0}
 .werte h2{margin:0;font-size:1rem}.gross{font-size:2.4rem;font-weight:700;line-height:1.2;margin:0;font-variant-numeric:tabular-nums}.werte p{margin:0}
 .breit{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #8886}
+select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
-<h1>EUR/USD Info</h1>
+<h1>Forex Info</h1>
 <p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
-<p id="alt" class="warn" hidden>Achtung: Die Daten sind veraltet. Ein Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
+<p id="alt" class="warn" hidden>Achtung: Die COT-Daten oder EZB-Kurse sind veraltet. Ein Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
+<p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off"><option>EUR/USD</option><option>GBP/USD</option><option>USD/JPY</option><option>USD/CHF</option><option>USD/CAD</option><option>AUD/USD</option><option>NZD/USD</option></select></p>
+<div id="chart"></div>
+<p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
+<section data-paar="EUR/USD">
 <div class="werte">
-<section><h2>COT netto</h2><p class="gross">−83.079</p><p>zwischen −100.000 und +100.000<br>Stand 21.12.2026</p></section>
-<section><h2>Tages-RSI (14), ungefähr</h2><p class="gross">29</p><p>Grenzen: 30 und 70<br>Stand 24.12.2026</p></section>
-<section><h2>Nächste runde Marke</h2><p class="gross">1,0750</p><p>55 Pips vom EZB-Kurs 1,0695<br>Stand 24.12.2026</p></section>
+<div><h2>COT netto (Euro)</h2><p class="gross">−83.079</p><p>zwischen −100.000 und +100.000<br>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−157.791</p><p>bis 180.305</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">1,0750</p><p>55 Pips vom EZB-Kurs 1,0695<br>Stand 24.12.2026</p></div>
 </div>
-<p>Der RSI beruht auf einem EZB-Kurs pro Tag. Er weicht vom Chart meist um 2 bis 3 Punkte ab, manchmal um 8 oder mehr. Vor einer Entscheidung also im Chart nachsehen.</p>
-<h2>Letzte COT-Reports</h2>
-<p>Großspekulanten (Non-Commercials) im Euro-Future</p>
+
+<h2>Letzte COT-Reports: Euro</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
 <div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−83.079</td><td>−2.785</td></tr><tr><td>16.12.2026</td><td>−80.294</td><td>−4.539</td></tr><tr><td>14.12.2026</td><td>−75.755</td><td>+6.761</td></tr><tr><td>08.12.2026</td><td>−82.516</td><td>+12.578</td></tr><tr><td>01.12.2026</td><td>−95.094</td><td>+27.810</td></tr><tr><td>24.11.2026</td><td>−122.904</td><td>+19.806</td></tr><tr><td>17.11.2026</td><td>−142.710</td><td>−6.314</td></tr><tr><td>10.11.2026</td><td>−136.396</td><td>+21.395</td></tr></tbody></table></div>
-<h2>Was der Test der Regeln ergab</h2>
+<h2>Was der Test der Regeln für EUR/USD ergab</h2>
 <p>Geprüft wurde mit Minutenkursen von 2003 bis zum 13.11.2026. Regel vom Zettel: COT über ±100.000, RSI über 70 oder unter 30 und eine runde Marke, alles am selben Tag.</p>
 <p class="warn"><strong>Ab 2022 gab es 5 Signale und kein Fehlsignal. Davor waren 7 von 11 Signalen Fehlsignale</strong>, der Kurs lief also mehr als 400 Pips dagegen.</p>
 <div class="breit"><table><thead><tr><th scope="col">Datum</th><th scope="col">Richtung</th><th scope="col">Gegenlauf</th><th scope="col"></th></tr></thead><tbody><tr><td>27.01.2026</td><td>Sell</td><td>3 Pips</td><td></td></tr><tr><td>27.06.2025</td><td>Sell</td><td>114 Pips</td><td></td></tr><tr><td>28.11.2023</td><td>Sell</td><td>136 Pips</td><td></td></tr><tr><td>18.07.2023</td><td>Sell</td><td>8 Pips</td><td></td></tr><tr><td>01.02.2023</td><td>Sell</td><td>14 Pips</td><td></td></tr><tr><td>01.12.2020</td><td>Sell</td><td>279 Pips</td><td></td></tr><tr><td>21.07.2020</td><td>Sell</td><td>817 Pips</td><td>Fehlsignal</td></tr><tr><td>15.01.2018</td><td>Sell</td><td>288 Pips</td><td></td></tr><tr><td>14.11.2016</td><td>Long</td><td>405 Pips</td><td>Fehlsignal</td></tr><tr><td>06.11.2015</td><td>Long</td><td>214 Pips</td><td></td></tr><tr><td>05.03.2015</td><td>Long</td><td>569 Pips</td><td>Fehlsignal</td></tr><tr><td>14.01.2015</td><td>Long</td><td>1.444 Pips</td><td>Fehlsignal</td></tr><tr><td>22.08.2014</td><td>Long</td><td>3.706 Pips</td><td>Fehlsignal</td></tr><tr><td>15.05.2012</td><td>Long</td><td>691 Pips</td><td>Fehlsignal</td></tr><tr><td>06.01.2012</td><td>Long</td><td>94 Pips</td><td></td></tr><tr><td>11.05.2010</td><td>Long</td><td>754 Pips</td><td>Fehlsignal</td></tr></tbody></table></div>
@@ -33,6 +38,91 @@ h2{margin-top:2.5rem}.werte{display:grid;grid-template-columns:repeat(auto-fit,m
 <p>Vor echtem Geld länger im Demokonto testen, mit den Swap-Kosten des eigenen Brokers.</p>
 <h2>Annahmen im Test</h2>
 <p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss (außer in der Tabelle mit Verlustgrenze), 1 Pip Kosten je Trade. Swap und Margin fehlen, Swap kann das Ergebnis deutlich verschlechtern. Das tägliche Open Interest wurde nicht geprüft. Frühere Ergebnisse sagen nichts Sicheres über die Zukunft.</p>
-<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurs der Europäischen Zentralbank (EZB), RSI und Abstand selbst berechnet. Test: Kurse von HistData.com. Seite aktualisiert: 26.12.2026</small></p>
-<script>if(Date.now()-Date.parse("2026-12-21")>14*864e5||Date.now()-Date.parse("2026-12-24")>6*864e5)document.getElementById("alt").hidden=false</script>
+</section>
+<section data-paar="GBP/USD" hidden>
+<div class="werte">
+<div><h2>COT netto (Britisches Pfund)</h2><p class="gross">−20.938</p><p>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−106.964</p><p>bis 51.634</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">1,2750</p><p>25 Pips vom EZB-Kurs 1,2775<br>Stand 24.12.2026</p></div>
+</div>
+
+<h2>Letzte COT-Reports: Britisches Pfund</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−20.938</td><td>−10.833</td></tr><tr><td>16.12.2026</td><td>−10.105</td><td>+3.275</td></tr><tr><td>14.12.2026</td><td>−13.380</td><td>−2.645</td></tr><tr><td>08.12.2026</td><td>−10.735</td><td>+25.280</td></tr><tr><td>01.12.2026</td><td>−36.015</td><td>+598</td></tr><tr><td>24.11.2026</td><td>−36.613</td><td>−4.309</td></tr><tr><td>17.11.2026</td><td>−32.304</td><td>+10.912</td></tr><tr><td>10.11.2026</td><td>−43.216</td><td>+16.605</td></tr></tbody></table></div>
+<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>
+</section>
+<section data-paar="USD/JPY" hidden>
+<div class="werte">
+<div><h2>COT netto (Japanischer Yen)</h2><p class="gross">17.512</p><p>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−163.412</p><p>bis 179.212</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">162,50</p><p>55 Pips vom EZB-Kurs 161,95<br>Stand 24.12.2026</p></div>
+</div>
+<p class="warn">Hier ist es umgekehrt: Der COT-Wert gilt für die zweite Währung (Japanischer Yen), nicht für den US-Dollar. Ein Plus spricht deshalb für ein <strong>fallendes</strong> USD/JPY.</p>
+<h2>Letzte COT-Reports: Japanischer Yen</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>17.512</td><td>+12.688</td></tr><tr><td>16.12.2026</td><td>4.824</td><td>−9.954</td></tr><tr><td>14.12.2026</td><td>14.778</td><td>−25.779</td></tr><tr><td>08.12.2026</td><td>40.557</td><td>−50.058</td></tr><tr><td>01.12.2026</td><td>90.615</td><td>−49.103</td></tr><tr><td>24.11.2026</td><td>139.718</td><td>+23.401</td></tr><tr><td>17.11.2026</td><td>116.317</td><td>−6.796</td></tr><tr><td>10.11.2026</td><td>123.113</td><td>+20.792</td></tr></tbody></table></div>
+<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>
+</section>
+<section data-paar="USD/CHF" hidden>
+<div class="werte">
+<div><h2>COT netto (Schweizer Franken)</h2><p class="gross">−21.578</p><p>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−44.198</p><p>bis −4.035</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">0,8750</p><p>102 Pips vom EZB-Kurs 0,8648<br>Stand 24.12.2026</p></div>
+</div>
+<p class="warn">Hier ist es umgekehrt: Der COT-Wert gilt für die zweite Währung (Schweizer Franken), nicht für den US-Dollar. Ein Plus spricht deshalb für ein <strong>fallendes</strong> USD/CHF.</p>
+<h2>Letzte COT-Reports: Schweizer Franken</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−21.578</td><td>−738</td></tr><tr><td>16.12.2026</td><td>−20.840</td><td>+2.868</td></tr><tr><td>14.12.2026</td><td>−23.708</td><td>−3.221</td></tr><tr><td>08.12.2026</td><td>−20.487</td><td>−12.235</td></tr><tr><td>01.12.2026</td><td>−8.252</td><td>−4.217</td></tr><tr><td>24.11.2026</td><td>−4.035</td><td>+4.246</td></tr><tr><td>17.11.2026</td><td>−8.281</td><td>+872</td></tr><tr><td>10.11.2026</td><td>−9.153</td><td>+7.436</td></tr></tbody></table></div>
+<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>
+</section>
+<section data-paar="USD/CAD" hidden>
+<div class="werte">
+<div><h2>COT netto (Kanadischer Dollar)</h2><p class="gross">−138.684</p><p>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−179.095</p><p>bis 36.159</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">1,4250</p><p>114 Pips vom EZB-Kurs 1,4364<br>Stand 24.12.2026</p></div>
+</div>
+<p class="warn">Hier ist es umgekehrt: Der COT-Wert gilt für die zweite Währung (Kanadischer Dollar), nicht für den US-Dollar. Ein Plus spricht deshalb für ein <strong>fallendes</strong> USD/CAD.</p>
+<h2>Letzte COT-Reports: Kanadischer Dollar</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−138.684</td><td>−12.595</td></tr><tr><td>16.12.2026</td><td>−126.089</td><td>−4.041</td></tr><tr><td>14.12.2026</td><td>−122.048</td><td>−17.017</td></tr><tr><td>08.12.2026</td><td>−105.031</td><td>−39.936</td></tr><tr><td>01.12.2026</td><td>−65.095</td><td>−30.124</td></tr><tr><td>24.11.2026</td><td>−34.971</td><td>+10.077</td></tr><tr><td>17.11.2026</td><td>−45.048</td><td>−12.456</td></tr><tr><td>10.11.2026</td><td>−32.592</td><td>+9.183</td></tr></tbody></table></div>
+<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>
+</section>
+<section data-paar="AUD/USD" hidden>
+<div class="werte">
+<div><h2>COT netto (Australischer Dollar)</h2><p class="gross">−99.527</p><p>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−184.828</p><p>bis 85.644</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">0,6500</p><p>17 Pips vom EZB-Kurs 0,6517<br>Stand 24.12.2026</p></div>
+</div>
+
+<h2>Letzte COT-Reports: Australischer Dollar</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−99.527</td><td>−11.076</td></tr><tr><td>16.12.2026</td><td>−88.451</td><td>−9.489</td></tr><tr><td>14.12.2026</td><td>−78.962</td><td>+16.860</td></tr><tr><td>08.12.2026</td><td>−95.822</td><td>+71.559</td></tr><tr><td>01.12.2026</td><td>−167.381</td><td>+17.447</td></tr><tr><td>24.11.2026</td><td>−184.828</td><td>−2.768</td></tr><tr><td>17.11.2026</td><td>−182.060</td><td>−30.307</td></tr><tr><td>10.11.2026</td><td>−151.753</td><td>−22.296</td></tr></tbody></table></div>
+<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>
+</section>
+<section data-paar="NZD/USD" hidden>
+<div class="werte">
+<div><h2>COT netto (Neuseeland-Dollar)</h2><p class="gross">−45.021</p><p>Stand 21.12.2026</p></div>
+<div><h2>COT-Spanne seit 2025</h2><p class="gross">−65.189</p><p>bis 10.518</p></div>
+<div><h2>Nächste runde Marke</h2><p class="gross">0,5500</p><p>113 Pips vom EZB-Kurs 0,5387<br>Stand 24.12.2026</p></div>
+</div>
+
+<h2>Letzte COT-Reports: Neuseeland-Dollar</h2>
+<p>Großspekulanten (Non-Commercials) im Future</p>
+<div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>21.12.2026</td><td>−45.021</td><td>+890</td></tr><tr><td>16.12.2026</td><td>−45.911</td><td>+362</td></tr><tr><td>14.12.2026</td><td>−46.273</td><td>+5.796</td></tr><tr><td>08.12.2026</td><td>−52.069</td><td>+6.689</td></tr><tr><td>01.12.2026</td><td>−58.758</td><td>+4.456</td></tr><tr><td>24.11.2026</td><td>−63.214</td><td>+31</td></tr><tr><td>17.11.2026</td><td>−63.245</td><td>−7.879</td></tr><tr><td>10.11.2026</td><td>−55.366</td><td>+4.649</td></tr></tbody></table></div>
+<p class="warn">Für dieses Paar wurde keine Regel getestet. Die Grenze ±100.000 und die Testergebnisse gelten nur für EUR/USD.</p>
+</section>
+<p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Test: Kurse von HistData.com. Seite aktualisiert: 26.12.2026</small></p>
+<script>
+const wahl = document.getElementById('paar');
+function zeige() {
+  for (const a of document.querySelectorAll('[data-paar]')) a.hidden = a.dataset.paar !== wahl.value;
+  const k = document.createElement('div'), w = document.createElement('div'), s = document.createElement('script');
+  k.className = 'tradingview-widget-container'; w.className = 'tradingview-widget-container__widget'; w.style.height = '100%';
+  s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js'; s.async = true;
+  s.text = JSON.stringify({ symbol: 'FX:' + wahl.value.replace('/', ''), interval: 'D', locale: 'de_DE', timezone: 'Europe/Berlin', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', studies: ['STD;RSI'], autosize: true, allow_symbol_change: false });
+  k.append(w, s); document.getElementById('chart').replaceChildren(k);
+}
+wahl.addEventListener('change', zeige); zeige();
+if (Date.now() - Date.parse("2026-12-21") > 14 * 864e5 || Date.now() - Date.parse("2026-12-24") > 6 * 864e5) document.getElementById('alt').hidden = false;
+</script>
 </body></html>

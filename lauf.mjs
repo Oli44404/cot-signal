@@ -74,7 +74,7 @@ async function hole(url) {
       if (!a.ok) throw Error('HTTP ' + a.status);
       return Buffer.from(await a.arrayBuffer());
     } catch (e) {
-      if (v === 6) throw Error(`${url}: ${e.message}`);
+      if (v === 6) throw Error(`${url}: ${e.message} ${e.cause?.code ?? ''}`);
       await new Promise(r => setTimeout(r, 2000 * 2 ** v));
     }
   }
@@ -221,7 +221,7 @@ const tabelle = (kopf, zeilen) => `<table><thead><tr>${kopf.map(k => `<th scope=
 
 export function seite(reports, wechsel, b, hinweis, k) {
   const r = reports.at(-1), w = wechsel.at(-1), komma = (x, n) => x.toFixed(n).replace('.', ',');
-  const ja = x => x ? 'erfüllt' : 'nicht erfüllt', nah = Math.round(k.c / MARKE) * MARKE;
+  const ja = x => x ? 'erfüllt' : 'nicht erfüllt', nah = k && Math.round(k.c / MARKE) * MARKE;
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>COT-Signal EUR/USD</title><style>
@@ -232,12 +232,13 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .2
 <h1>COT-Signal EUR/USD</h1>
 <p id="alt" class="warn" hidden>Achtung: Diese Daten sind älter als 12 Tage. Der Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
 <p class="signal">${hinweis ? 'Noch offen' : w ? wort(w.dir) : 'Kein Signal'}</p>
-<p>${w && !hinweis ? `Gilt seit dem Signal vom ${de(w.datum)}.<br>` : ''}Kurse bis ${de(iso(k.t))}, COT-Report Stand ${de(r.datum)}.<br>Seite aktualisiert: ${de(iso(Date.now()))}</p>
+<p>${w && !hinweis ? `Gilt seit dem Signal vom ${de(w.datum)}.<br>` : ''}${k ? `Kurse bis ${de(iso(k.t))}, ` : ''}COT-Report Stand ${de(r.datum)}.<br>Seite aktualisiert: ${de(iso(Date.now()))}</p>
 <h2>Bedingungen heute</h2>
 ${tabelle(['Bedingung', 'Wert', 'für Long', 'für Sell'], [
     ['COT netto unter −100.000 / über +100.000', zahl(r.netto), ja(r.netto < -SCHWELLE), ja(r.netto > SCHWELLE)],
+    ...(k?.rsi === undefined ? [] : [
     ['Tages-RSI(14) unter 30 / über 70', komma(k.rsi, 1), ja(k.rsi < 30), ja(k.rsi > 70)],
-    ['Runde Marke berührt (alle 250 Pips)', komma(nah / 1e5, 4) + ' am nächsten', ...Array(2).fill(ja(Math.floor(k.h / MARKE) * MARKE >= k.l))]])}
+    ['Runde Marke berührt (alle 250 Pips)', komma(nah / 1e5, 4) + ' am nächsten', ...Array(2).fill(ja(Math.floor(k.h / MARKE) * MARKE >= k.l))]])])}
 <p>Ein neues Signal entsteht, wenn alle drei am selben Tag erfüllt sind. Bis dahin bleibt das alte gültig.</p>
 <h2>Backtest</h2>
 ${hinweis ? `<p class="warn">${hinweis}</p>` : ''}

@@ -57,4 +57,5 @@ assert.ok(b.trades > 100 && b.maxOffen > 0 && b.rueckgang >= 0 && b.tief <= b.we
 assert.equal(backtest(kerzen, []), null);
 const html = seite([{ datum: '1970-01-20', netto: 130000 }], ws, b, '', tage(kerzen).at(-1));
 assert.ok(html.includes('<p class="signal">Sell</p>') && !/undefined|NaN/.test(html));
+assert.ok(seite([{ datum: '2026-12-16', netto: 1 }], [], null, 'fehlt', undefined).includes('Noch offen')); // ohne Kurse
 console.log('Alle Tests bestanden', b);

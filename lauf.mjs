@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const SCHWELLE = 120000, D = 94 /* 9,4 Pips in 0,00001 */, GEGEN = 13, MAX = 40;
+const SCHWELLE = 100000, MARKE = 2500 /* 250 Pips */, D = 94 /* 9,4 Pips in 0,00001 */, GEGEN = 13, MAX = 40;
 const KAPITAL = 80000, EUR_JE_PUNKT = 0.1 /* USD bei 0,1 Lot */, KOSTEN = 10 /* 1 Pip */;
 const TAG = 86400000, START = Date.UTC(2003, 4, 5);
 const iso = t => new Date(t).toISOString().slice(0, 10);
@@ -26,17 +26,45 @@ export function cotZeilen(csv) {
 // Seit Mitte Dezember 2026 erscheint der Report zweimal je Woche; nur der Freitagsbericht (Stand Mittwoch) zaehlt.
 export const nurFreitag = r => r.datum < '2026-12-14' || new Date(r.datum).getUTCDay() === 3;
 
-export function signale(reports) {
+// Tageskerzen in UTC, Sonntagabend zaehlt zum Montag
+export function tage(kerzen) {
+  const alle = [];
+  let letzte = 0;
+  for (const [t, , h, l, c] of kerzen) {
+    let d = t * 1000 - t * 1000 % TAG;
+    letzte = d;
+    if (new Date(d).getUTCDay() === 0) d += TAG;
+    const k = alle.at(-1);
+    if (k?.t === d) { k.h = Math.max(k.h, h); k.l = Math.min(k.l, l); k.c = c; }
+    else alle.push({ t: d, h, l, c });
+  }
+  if (alle.at(-1)?.t > letzte) alle.pop(); // Montag, von dem erst der Sonntagabend da ist
+  let auf = 0, ab = 0;
+  alle.forEach((k, i) => { // RSI(14) nach Wilder
+    if (!i) return;
+    const x = k.c - alle[i - 1].c, n = Math.min(i, 14);
+    auf += (Math.max(x, 0) - auf) / n; ab += (Math.max(-x, 0) - ab) / n;
+    if (i >= 14) k.rsi = auf + ab ? 100 * auf / (auf + ab) : 50;
+  });
+  return alle;
+}
+
+// Alle Bedingungen am selben Tag. Ohne neues Signal bleibt das alte gueltig.
+export function signale(reports, tageskerzen) {
   const wechsel = [];
-  for (const r of [...reports].sort((a, b) => a.datum < b.datum ? -1 : 1)) {
-    const dir = r.netto > SCHWELLE ? -1 : r.netto < -SCHWELLE ? 1 : 0;
+  let n = -1;
+  for (const k of tageskerzen) {
+    // shortcut: Report gilt ab dem Sonntag nach dem Stichtag, spaeter erschienene (US-Shutdown) gelten im Test zu frueh; echte Termine einbauen, falls ein Signal hineinfaellt
+    while (n + 1 < reports.length && sonntagNach(reports[n + 1].datum) <= k.t) n++;
+    const marke = Math.floor(k.h / MARKE) * MARKE;
+    if (n < 0 || k.rsi === undefined || marke < k.l) continue;
+    const { netto } = reports[n], dir = netto > SCHWELLE && k.rsi > 70 ? -1 : netto < -SCHWELLE && k.rsi < 30 ? 1 : 0;
     if (!dir || dir === wechsel.at(-1)?.dir) continue;
-    const t = Date.parse(r.datum);
-    // shortcut: gilt ab dem Sonntag nach dem Stichtag, spaeter erschienene Reports (US-Shutdown) gelten im Test zu frueh; echte Termine einbauen, falls ein Wechsel hineinfaellt
-    wechsel.push({ ...r, dir, ab: t + (7 - new Date(t).getUTCDay()) * TAG });
+    wechsel.push({ datum: iso(k.t), netto, rsi: k.rsi, marke: marke / 1e5, dir, ab: k.t + TAG });
   }
   return wechsel;
 }
+const sonntagNach = d => { const t = Date.parse(d); return t + (7 - new Date(t).getUTCDay()) * TAG; };
 
 async function hole(url) {
   for (let v = 1; ; v++) {
@@ -191,8 +219,9 @@ const de = d => d.split('-').reverse().join('.'), zahl = x => Math.round(x).toLo
 const wort = d => d > 0 ? 'Long' : 'Sell';
 const tabelle = (kopf, zeilen) => `<table><thead><tr>${kopf.map(k => `<th scope="col">${k}</th>`).join('')}</tr></thead><tbody>${zeilen.map(z => `<tr>${z.map(f => `<td>${f}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-export function seite(reports, wechsel, b, hinweis) {
-  const r = reports.at(-1), w = wechsel.at(-1);
+export function seite(reports, wechsel, b, hinweis, k) {
+  const r = reports.at(-1), w = wechsel.at(-1), komma = (x, n) => x.toFixed(n).replace('.', ',');
+  const ja = x => x ? 'erfüllt' : 'nicht erfüllt', nah = Math.round(k.c / MARKE) * MARKE;
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>COT-Signal EUR/USD</title><style>
@@ -202,9 +231,14 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.5rem .2
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>COT-Signal EUR/USD</h1>
 <p id="alt" class="warn" hidden>Achtung: Diese Daten sind älter als 12 Tage. Der Report hat sich verschoben oder die Aktualisierung ist ausgefallen.</p>
-<p class="signal">${w ? wort(w.dir) : 'Kein Signal'}</p>
-<p>${w ? `Gilt seit dem Report vom ${de(w.datum)} (Netto ${zahl(w.netto)}).<br>` : ''}Neuester Report: Stand ${de(r.datum)}, Netto ${zahl(r.netto)}.<br>Seite aktualisiert: ${de(iso(Date.now()))}</p>
-<p>Regel: Netto der Großspekulanten unter −120.000 heißt Long, über +120.000 heißt Sell. Dazwischen bleibt das alte Signal gültig.</p>
+<p class="signal">${hinweis ? 'Noch offen' : w ? wort(w.dir) : 'Kein Signal'}</p>
+<p>${w && !hinweis ? `Gilt seit dem Signal vom ${de(w.datum)}.<br>` : ''}Kurse bis ${de(iso(k.t))}, COT-Report Stand ${de(r.datum)}.<br>Seite aktualisiert: ${de(iso(Date.now()))}</p>
+<h2>Bedingungen heute</h2>
+${tabelle(['Bedingung', 'Wert', 'für Long', 'für Sell'], [
+    ['COT netto unter −100.000 / über +100.000', zahl(r.netto), ja(r.netto < -SCHWELLE), ja(r.netto > SCHWELLE)],
+    ['Tages-RSI(14) unter 30 / über 70', komma(k.rsi, 1), ja(k.rsi < 30), ja(k.rsi > 70)],
+    ['Runde Marke berührt (alle 250 Pips)', komma(nah / 1e5, 4) + ' am nächsten', ...Array(2).fill(ja(Math.floor(k.h / MARKE) * MARKE >= k.l))]])}
+<p>Ein neues Signal entsteht, wenn alle drei am selben Tag erfüllt sind. Bis dahin bleibt das alte gültig.</p>
 <h2>Backtest</h2>
 ${hinweis ? `<p class="warn">${hinweis}</p>` : ''}
 ${b ? `${b.pleite ? `<p class="warn">Das Konto war am ${de(b.pleite)} aufgebraucht. Der Test endet dort.</p>` : ''}
@@ -213,22 +247,23 @@ ${tabelle(['Wert', 'Ergebnis'], [['Zeitraum', `${de(b.von)} bis ${de(b.bis)}`], 
     ['Meiste Trades gleichzeitig', b.maxOffen], ['Offene Trades am Ende', b.offen], ['Ältester Trade', zahl(b.alter) + ' Tage']])}
 <h3>Kontostand am Jahresende</h3>${tabelle(['Jahr', 'Kontostand'], Object.entries(b.jahre).map(([j, x]) => [j, euro(x)]))}` : '<p>Noch kein Ergebnis.</p>'}
 <p>Grid: 9,4 Pips Abstand und Take Profit, 0,1 Lot, höchstens 40 Trades je Netz, kein Stop Loss, 1 Pip Kosten je Trade.</p>
-<p>Nicht enthalten: Swap und Margin sowie die Bedingungen Open Interest und RSI mit runder Marke. Swap kann das Ergebnis deutlich verschlechtern. Verspätete Reports, etwa bei einem US-Shutdown, gelten im Test zu früh. Ein gutes Ergebnis in der Vergangenheit ist keine Garantie.</p>
+<p>Nicht enthalten: Swap und Margin sowie die Bedingung Open Interest (keine freie Datenquelle). Swap kann das Ergebnis deutlich verschlechtern. Verspätete Reports, etwa bei einem US-Shutdown, gelten im Test zu früh. Ein gutes Ergebnis in der Vergangenheit ist keine Garantie.</p>
 <h2>Signalwechsel</h2>
-${tabelle(['Stand', 'Signal', 'Netto'], [...wechsel].reverse().map(x => [de(x.datum), wort(x.dir), zahl(x.netto)]))}
+${tabelle(['Datum', 'Signal', 'Marke', 'RSI', 'COT netto'], [...wechsel].reverse().map(x => [de(x.datum), wort(x.dir), komma(x.marke, 4), komma(x.rsi, 1), zahl(x.netto)]))}
 <script>if(Date.now()-Date.parse("${r.datum}")>12*864e5)document.getElementById("alt").hidden=false</script>
 </body></html>`;
 }
 
 async function main() {
-  const ende = Date.now() + 5 * 3600000, reports = await ladeCot(), wechsel = signale(reports);
-  console.log('Neuester Report', reports.at(-1), 'Signalwechsel', wechsel.length);
-  let hinweis = '', b = null;
+  const ende = Date.now() + 5 * 3600000, reports = await ladeCot();
+  console.log('Neuester Report', reports.at(-1));
+  let hinweis = '';
   try { await ladeKurse(ende); }
-  catch (e) { console.error(e); hinweis = 'Die Kursdaten sind noch nicht vollständig geladen. Der Backtest reicht nur bis zum angegebenen Datum.'; }
-  if (fs.existsSync('kurse')) b = backtest(leseKurse(), wechsel);
-  console.log(b);
+  catch (e) { console.error(e); hinweis = 'Die Kursdaten sind noch nicht vollständig geladen. Das aktuelle Signal steht deshalb noch nicht fest, und der Backtest reicht nur bis zum angegebenen Datum.'; }
+  const t = tage(leseKurse()), wechsel = signale(reports, t), b = backtest(leseKurse(), wechsel);
+  for (const w of wechsel) console.log('Signalwechsel', JSON.stringify(w));
+  console.log(t.at(-1), b);
   fs.mkdirSync('seite', { recursive: true });
-  fs.writeFileSync('seite/index.html', seite(reports, wechsel, b, hinweis));
+  fs.writeFileSync('seite/index.html', seite(reports, wechsel, b, hinweis, t.at(-1)));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

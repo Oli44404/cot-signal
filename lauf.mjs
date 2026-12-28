@@ -151,13 +151,50 @@ export function fortschreiben(p, stand, reports, kurse, heute, verlauf) {
   });
 }
 
+// Regel von CotGrid (MetaTrader 5, nur EUR/USD) nachgerechnet, damit die Seite dieselbe Richtung zeigt. Fuer Wochen-RSI und Jahresvergleich reichen die geladenen Tage nicht: der RSI wird in stand.woche fortgefuehrt, fuers Vorjahr zaehlt der EZB-Kurs.
+function rsiReihe(c, n) {
+  let auf = 0, ab = 0;
+  return c.map((k, i) => { if (i) { const x = k - c[i - 1], m = Math.min(i, n); auf += (Math.max(x, 0) - auf) / m; ab += (Math.max(-x, 0) - ab) / m; } return 100 * auf / (auf + ab); });
+}
+export function cotgrid(stand, reports, kurse, heute, verlauf) {
+  const paar = 'EUR/USD', l = stand.signale[paar], c = kurse.map(k => k.c), r7 = rsiReihe(c, 7), r14 = rsiReihe(c, 14), tag = d => Date.parse(d) / 864e5;
+  const berichte = reports.filter(wochenbericht).map(r => ({ ...r, ab: tag(r.datum) + 7 - new Date(r.datum).getUTCDay() }));
+  const wochenschluss = (c, nr) => { const x = c - stand.woche.c; stand.woche = { nr, c, auf: stand.woche.auf + (Math.max(x, 0) - stand.woche.auf) / 14, ab: stand.woche.ab + (Math.max(-x, 0) - stand.woche.ab) / 14 }; };
+  let e12 = c[0], e26 = c[0], sg = 0;
+  kurse.forEach((k, i) => {
+    e12 += (k.c - e12) * 2 / 13; e26 += (k.c - e26) * 2 / 27; sg += (e12 - e26 - sg) * 2 / 10;
+    if (k.datum <= stand.geprueftBis[paar] || k.datum >= heute) return;
+    if (i < 50) throw Error('zu wenige Kurse vor ' + k.datum);
+    const offen = l.at(-1);
+    if (k.l < offen.tief[1]) offen.tief = [k.datum, k.l];
+    if (k.h > offen.hoch[1]) offen.hoch = [k.datum, k.h];
+    stand.geprueftBis[paar] = k.datum;
+    const w = woche(k.datum), davor = woche(kurse[i - 1].datum), danach = kurse[i + 1] ? woche(kurse[i + 1].datum) : w + (new Date(k.datum).getUTCDay() === 5);
+    if (davor < w && davor > stand.woche.nr) wochenschluss(c[i - 1], davor); // Freitag fehlte
+    if (danach > w && w > stand.woche.nr) wochenschluss(k.c, w);
+    const n = berichte.findLastIndex(r => r.ab <= tag(k.datum));
+    if (n < 13 || tag(k.datum) - tag(berichte[n].datum) > 28) return;
+    const cotNeu = berichte[n].netto - berichte[n - 13].netto;
+    const stoch = [0, 1, 2].reduce((a, v) => { const f = kurse.slice(i - v - 13, i - v + 1), hh = Math.max(...f.map(x => x.h)), ll = Math.min(...f.map(x => x.l)); return a + 100 * (c[i - v] - ll) / (hh - ll) / 3; }, 0);
+    const vorjahr = verlauf.findLast(e => tag(e.datum) <= tag(k.datum) - 353)?.USD; // 252 Handelstage
+    if (!vorjahr) throw Error('zu wenige EZB-Kurse vor ' + k.datum);
+    const dir = r7[i] >= 80 && 100 * stand.woche.auf / (stand.woche.auf + stand.woche.ab) >= 65 && stoch >= 90 && cotNeu >= 0 ? -1 : r14[i] <= 40 && k.c / vorjahr <= 0.88 && e12 - e26 > sg && cotNeu <= -30000 ? 1 : 0;
+    if (!dir || dir === offen.dir) return;
+    offen.bis = k.datum;
+    l.push({ datum: k.datum, dir, kurs: k.c, tief: [k.datum, k.l], hoch: [k.datum, k.h], bis: null });
+    console.log('CotGrid: neues Signal', l.at(-1));
+  });
+}
+
 async function neueSignale(stand, cot, verlauf, schluessel) {
   const heute = new Date().toISOString().slice(0, 10), gestern = new Date(Date.now() - 864e5);
   while (gestern.getUTCDay() % 6 === 0) gestern.setUTCDate(gestern.getUTCDate() - 1); // letzter fertiger Werktag
-  for (const p of PAARE) if (stand.geprueftBis[p.paar] < gestern.toISOString().slice(0, 10)) {
+  for (const p of PAARE) if (stand.geprueftBis[p.paar] < gestern.toISOString().slice(0, 10) || p.paar === 'EUR/USD' && stand.cotgrid.geprueftBis[p.paar] < gestern.toISOString().slice(0, 10)) {
     try {
       const [von, nach] = p.paar.split('/'), a = await fetch(`https://www.alphavantage.co/query?function=FX_DAILY&from_symbol=${von}&to_symbol=${nach}&apikey=${schluessel}`, { signal: AbortSignal.timeout(60000) });
-      fortschreiben(p, stand, cot[p.code], tageskurse(await a.json()), heute, verlauf);
+      const kurse = tageskurse(await a.json());
+      if (p.paar === 'EUR/USD') try { cotgrid(stand.cotgrid, cot[p.code], kurse, heute, verlauf); } catch (e) { console.log('::warning::CotGrid nicht geprueft: ' + e.message); }
+      fortschreiben(p, stand, cot[p.code], kurse, heute, verlauf);
     } catch (e) { console.log(`::warning::${p.paar} nicht geprueft: ${e.message.replaceAll(schluessel, '***')}`); }
     await new Promise(r => setTimeout(r, 13000)); // kostenlos sind nur wenige Abrufe je Minute erlaubt
   }
@@ -181,22 +218,56 @@ export function nachgetragen(stand, p, verlauf) {
   });
 }
 
+const pruefhinweis = (stand, bis) => `Signale geprüft bis ${de(bis)}. ${!stand.auto ? 'Neue kommen nicht automatisch dazu.' : Date.now() - Date.parse(bis) > 6 * 864e5 ? '<strong>Achtung: Die automatische Prüfung ist gerade ausgefallen.</strong>' : 'Neue Signale kommen automatisch dazu, meist am nächsten Morgen.'}`;
+const gegen = (x, p) => Math.round((x.dir > 0 ? x.kurs - x.tief[1] : x.hoch[1] - x.kurs) / (p.pip ?? 0.0001)), schlimmstes = (l, p) => l.reduce((a, b) => gegen(b, p) > gegen(a, p) ? b : a);
+const richtung = x => x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell';
+const warnung = (l, p) => { const x = schlimmstes(l, p); return `<p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${x.dir > 0 ? 'Long' : 'Sell'} vom ${de(x.datum)} lief der Kurs bis zu ${zahl(gegen(x, p))} Pips in die falsche Richtung.</p>`; };
+function signalbild(l, p) { // Chart und Tabelle, gleich in beiden Ansichten
+  const n = p.pip ? 2 : 4, punkt = ([d, k, ezb]) => `${de(d)}<br>${komma(k, n)}${ezb ? '*' : ''}`;
+  return `<p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
+<div class="verlauf"></div>
+${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), richtung(x), komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}`;
+}
+
+// Ansicht "So handelt CotGrid": Einstellungen wie in CotGrid.mq5, Variante 1
+function cotgridteil(verlauf, stand) {
+  const p = PAARE[0], l = nachgetragen(stand.cotgrid, p, verlauf), x = l.at(-1);
+  return `<section data-paar="${p.paar}">
+<h2>So handelt CotGrid: ${p.paar}</h2>
+<p>CotGrid ist das Programm in MetaTrader 5. Es läuft auf einem <strong>Demokonto</strong> und handelt von selbst.</p>
+<p>Richtung jetzt: <span class="gross">${richtung(x)}</span><br>Signal vom ${de(x.datum)} bei ${komma(x.kurs, 4)}</p>
+${tabelle(['Einstellung', 'So macht es das Programm'], [
+    ['Trades', x.dir > 0 ? 'Nur Long, bis ein Sell-Signal kommt' : 'Nur Sell, bis ein Long-Signal kommt'],
+    ['Größe', '0,1 Lot je Trade'],
+    ['Abstand', 'Alle 9,4 Pips ein Trade'],
+    ['Take Profit', '9,4 Pips bei jedem Trade'],
+    ['Stop Loss', 'Keiner. Bei einem langen Lauf in die falsche Richtung wächst das Minus.'],
+    ['Grenze', 'Höchstens 15 Stufen gegen die Richtung'],
+    ['Neues Signal', 'Neue Trades in die neue Richtung. Alte Trades bleiben bis zu ihrem Take Profit offen.']])}
+<h3>Signale von CotGrid seit 2003</h3>
+${signalbild(l, p)}
+<p>Regel: Alle Bedingungen einer Seite müssen am selben Tag erfüllt sein. Danach zählt erst wieder die andere Richtung.${l.some(s => s.tief[2] || s.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
+<ul><li><strong>Sell:</strong> RSI(7) am Tag ab 80, RSI(14) in der Woche ab 65, Stochastik (14, 3) ab 90, COT nicht niedriger als vor 13 Wochen.</li>
+<li><strong>Long:</strong> RSI(14) am Tag bis 40, Kurs mindestens 12 % tiefer als vor einem Jahr, MACD-Histogramm über 0, COT in 13 Wochen um mindestens 30.000 gefallen.</li></ul>
+${warnung(l, p)}
+<p>Diese Regel wurde nachträglich an den alten Kursen ausgesucht. Ob sie in Zukunft passt, ist offen.</p>
+<p>Die Seite rechnet die Regel selbst nach und ist nicht mit dem Demokonto verbunden. Offene Trades und Gewinn stehen in der MetaTrader-App. ${pruefhinweis({ auto: stand.auto }, stand.cotgrid.geprueftBis[p.paar])}</p>
+</section>
+${PAARE.slice(1).map(q => `<section data-paar="${q.paar}" hidden><h2>So handelt CotGrid: ${q.paar}</h2><p>CotGrid handelt nur EUR/USD. Für ${q.paar} gibt es nur unsere Berechnung.</p></section>`).join('\n')}`;
+}
+
 function signalteil(p, verlauf, stand) {
-  const bis = stand.geprueftBis[p.paar], pruefung = `Signale geprüft bis ${de(bis)}. ${!stand.auto ? 'Neue kommen nicht automatisch dazu.' : Date.now() - Date.parse(bis) > 6 * 864e5 ? '<strong>Achtung: Die automatische Prüfung ist gerade ausgefallen.</strong>' : 'Neue Signale kommen automatisch dazu, meist am nächsten Morgen.'}`;
-  const l = nachgetragen(stand, p, verlauf), n = p.pip ? 2 : 4, punkt = ([d, k, ezb]) => `${de(d)}<br>${komma(k, n)}${ezb ? '*' : ''}`;
+  const pruefung = pruefhinweis(stand, stand.geprueftBis[p.paar]), l = nachgetragen(stand, p, verlauf);
   if (!l.length) return `<h2>Signale seit 2003: ${p.paar}</h2><div class="verlauf"></div><p>Bei diesem Paar gab es bisher kein Signal: COT, RSI und runde Marke passten nie am selben Tag. ${pruefung}</p>`;
   const { g, sofort, hoch } = grenzen(p), ueber = x => `über +${zahl(x)}`, unter = x => `unter −${zahl(x)}`, [plus, minus] = p.umgekehrt ? [unter, ueber] : [ueber, unter]; // umgekehrt: Vorzeichen wie im COT-Report
-  const gegen = x => Math.round((x.dir > 0 ? x.kurs - x.tief[1] : x.hoch[1] - x.kurs) / (p.pip ?? 0.0001)), schlimm = l.reduce((a, b) => gegen(b) > gegen(a) ? b : a);
   return `<h2>Signale seit 2003: ${p.paar}</h2>
-<p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
-<div class="verlauf"></div>
-${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell', komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}
+${signalbild(l, p)}
 <p>Regel: COT passend (siehe unten), Tages-RSI über 70 oder unter 30 und eine runde Marke am selben Tag. Nach einem Sell zählt erst wieder ein Long und umgekehrt. Tief und Hoch gelten bis zum nächsten Signal. Das Open Interest ist nicht geprüft.${l.some(x => x.tief[2] || x.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
 <ul><li><strong>Long:</strong> COT ${minus(g)} und im ${p.umgekehrt ? 'oberen' : 'unteren'} Fünftel der letzten 3 Jahre.</li>
 <li><strong>Sell:</strong> COT ${plus(sofort)}.</li>
 <li><strong>Sell am 12-Monats-Hoch</strong> (gemessen an den EZB-Kursen): COT ${plus(g)} und im ${p.umgekehrt ? 'unteren' : 'oberen'} Fünftel der letzten 3 Jahre. Oder der COT lag in den letzten 26 Wochen ${plus(hoch)} und ist auf unter ein Drittel davon zurückgegangen.</li></ul>
 <p>${p.paar === 'EUR/USD' ? 'Diese COT-Regel wurde nachträglich so gewählt, dass sie zu den bekannten Hochs und Tiefs passt.' : 'Das ist die Regel von EUR/USD. Nur die Grenzen sind umgerechnet, weil in diesem Markt meist weniger Kontrakte gehandelt werden. Sie wurde für dieses Paar nicht einzeln angepasst. <strong>Im Grid-Test mit geschätztem Swap brachte sie bei diesem Paar Verlust.</strong>'} Ob sie in Zukunft auch passt, ist offen. Auf dem Blatt stehen ±80.000 bis ±100.000.</p>
-<p class="warn"><strong>Kein genauer Wendepunkt:</strong> Nach dem ${schlimm.dir > 0 ? 'Long' : 'Sell'} vom ${de(schlimm.datum)} lief der Kurs bis zu ${zahl(gegen(schlimm))} Pips in die falsche Richtung.</p>
+${warnung(l, p)}
 <p>${pruefung}</p>`;
 }
 
@@ -229,7 +300,10 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 </section>`;
 }
 
-const UPDATE = `<details><summary><strong>Update vom 26.12.2026:</strong> Was ist neu?</summary><ul>
+const UPDATE = `<details><summary><strong>Update vom 28.12.2026:</strong> Zwei Ansichten zum Wischen</summary><ul>
+<li>Unter dem Live-Chart gibt es jetzt zwei Ansichten: „So handelt CotGrid“ und „Unsere Berechnung“. Zum Wechseln zur Seite wischen oder oben auf den Namen tippen.</li>
+<li>Beide haben verschiedene Regeln. Deshalb kann die eine Sell zeigen und die andere Long.</li></ul></details>
+<details><summary><strong>Update vom 26.12.2026:</strong> Was ist neu?</summary><ul>
 <li>Neu ist die Tabelle mit allen Signalen seit 2003: Datum, Kurs, Tiefpunkt und Hochpunkt danach.</li>
 <li>Die Signale sind in einem eigenen Chart unter dem Live-Chart eingezeichnet.</li>
 <li>Sell und Long wechseln sich immer ab. 300 Pips Gewinn sind keine Bedingung mehr.</li>
@@ -242,7 +316,7 @@ const UPDATE = `<details><summary><strong>Update vom 26.12.2026:</strong> Was is
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
 export function seite(cot, verlauf, zinsen = [], stand = ANFANG) {
   const ezb = verlauf.at(-1), wochen = verlauf.filter((e, i) => i === verlauf.length - 1 || woche(e.datum) !== woche(verlauf[i + 1].datum)); // letzter Kurs je Woche
-  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)), signale: nachgetragen(stand, p, verlauf) }])) };
+  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)), signale: nachgetragen(stand, p, verlauf) }])), cotgrid: nachgetragen(stand.cotgrid, PAARE[0], verlauf) };
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
@@ -251,6 +325,8 @@ h2{margin-top:2.5rem}.gross{font-size:1.6rem;font-weight:700;font-variant-numeri
 select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}details{margin-bottom:1rem}summary{cursor:pointer;padding:.5rem 0}#chart{height:36rem;margin-top:1rem}#chart>*{height:100%}
 :root{--long:#257de0;--sell:#f47230;--linie:#666;--gitter:#e7e7e7}@media(prefers-color-scheme:dark){:root{--long:#338ced;--sell:#e76624;--linie:#9c9c9c;--gitter:#303030}}
 .long{color:var(--long)}.sell{color:var(--sell)}.legende{margin-bottom:.25rem}.verlauf{height:26rem;margin-bottom:1rem}.verlauf svg{display:block;touch-action:pan-y}.verlauf text{font-size:14px;fill:CanvasText}
+.tabs{display:flex;gap:.5rem;margin-top:2rem}.tabs button{flex:1;font:inherit;font-weight:700;min-height:2.75rem;padding:.5rem;border:2px solid #8886;border-radius:.5rem;background:none;color:inherit;cursor:pointer}.tabs [aria-pressed=true]{border-color:var(--long);background:color-mix(in srgb,var(--long) 18%,transparent)}
+#ansichten{display:flex;align-items:flex-start;gap:1.25rem;overflow:auto hidden;scroll-snap-type:x mandatory;scrollbar-width:none}#ansichten::-webkit-scrollbar{display:none}#ansichten>*{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;display:flow-root}#ansichten .breit{overscroll-behavior-x:contain}
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>Forex Info</h1>
 <p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
@@ -259,13 +335,31 @@ ${UPDATE}
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>
 <p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
+<div class="tabs"><button type="button" aria-pressed="true">So handelt CotGrid</button><button type="button" aria-pressed="false">Unsere Berechnung</button></div>
+<p><small>Zum Wechseln tippen oder zur Seite wischen. Beide haben verschiedene Regeln und können deshalb verschiedene Richtungen zeigen.</small></p>
+<div id="ansichten"><div>
+${cotgridteil(verlauf, stand)}
+</div><div>
 ${PAARE.map(p => abschnitt(p, cot, verlauf, zinsen, stand)).join('\n')}
+</div></div>
 <p><small>Quellen: COT-Report der CFTC. Euro-Referenzkurse der Europäischen Zentralbank (EZB), andere Paare und Abstände daraus selbst berechnet. Zinsen: Deutsche Bundesbank (Zinsstrukturkurve, 2 Jahre) und US-Finanzministerium, Differenz selbst berechnet. Signale: Kurse von HistData.com, ab 14.11.2026 Tageschart von TradingView (FXCM), ab 25.12.2026 Alpha Vantage. Chart mit Signalen: EZB-Kurse, einer je Woche. Seite aktualisiert: ${de(new Date().toISOString().slice(0, 10))}</small></p>
 <script>
 const wahl = document.getElementById('paar'), DATEN = ${JSON.stringify(daten)};
 const datum = t => new Date(t * 864e5).toISOString().slice(0, 10).split('-').reverse().join('.');
+const band = document.getElementById('ansichten'), knoepfe = [...document.querySelectorAll('.tabs button')];
+let ansicht = 0, ruhe;
+const hoehe = () => { band.style.height = band.children[ansicht].offsetHeight + 'px'; }; // sonst bleibt unter der kuerzeren Ansicht eine Luecke
+band.addEventListener('scroll', () => { // Hoehe erst nach dem Wischen aendern, sonst springt der Browser zur alten Ansicht zurueck
+  clearTimeout(ruhe); ruhe = setTimeout(hoehe, 150);
+  ansicht = Math.round(band.scrollLeft / band.clientWidth); knoepfe.forEach((k, i) => k.setAttribute('aria-pressed', i === ansicht));
+});
+knoepfe.forEach((k, i) => k.addEventListener('click', () => band.scrollTo({ left: band.children[i].offsetLeft - band.children[0].offsetLeft, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })));
+const waechter = new ResizeObserver(hoehe); for (const a of band.children) waechter.observe(a);
 function zeichne() { // eigener Chart: in den TradingView-Chart lassen sich hier keine Markierungen setzen
-  const box = document.querySelector('section:not([hidden]) .verlauf'), { n, kurse, signale } = DATEN.paare[wahl.value], T = DATEN.tage;
+  for (const box of document.querySelectorAll('section:not([hidden]) .verlauf')) male(box, band.children[0].contains(box) ? DATEN.cotgrid : DATEN.paare[wahl.value].signale);
+}
+function male(box, signale) {
+  const { n, kurse } = DATEN.paare[wahl.value], T = DATEN.tage;
   const B = box.clientWidth, H = box.clientHeight, L = 58, R = B - 14, O = 30, U = H - 28, tag = d => Date.parse(d) / 864e5, zahl = k => k.toFixed(n).replace('.', ',');
   const alle = kurse.concat(signale.flatMap(s => [s.tief[1], s.hoch[1]])), min = Math.min(...alle), max = Math.max(...alle);
   const x = t => L + (t - T[0]) / (T.at(-1) - T[0]) * (R - L), y = k => O + 22 + (max - k) / (max - min) * (U - O - 44);
@@ -318,6 +412,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [cot, kurse, zinsen] = await Promise.all([ladeCot(), ladeKurse(), ladeZinsen()]);
   for (const p of PAARE) console.log(p.paar, p.kurs(kurse.at(-1)).toFixed(4), cot[p.code].at(-1), cot[p.code].length);
   const ablage = 'seite/signale.json', stand = fs.existsSync(ablage) ? JSON.parse(fs.readFileSync(ablage)) : ANFANG, schluessel = process.env.AV_KEY?.trim();
+  stand.cotgrid ??= ANFANG.cotgrid; // signale.json von vor dem 28.12.2026 kennt CotGrid noch nicht
   if (schluessel) await neueSignale(stand, cot, kurse, schluessel); else console.log('::warning::AV_KEY fehlt, neue Signale werden nicht geprueft');
   fs.mkdirSync('seite', { recursive: true });
   fs.writeFileSync(ablage, JSON.stringify(stand, null, 1));

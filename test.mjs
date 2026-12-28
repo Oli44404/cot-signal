@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { cotZeilen, ezbKurse, schnitt, zinsZeilen, nachgetragen, tageskurse, fortschreiben, lage, seite, PAARE } from './lauf.mjs';
+import { cotZeilen, ezbKurse, schnitt, zinsZeilen, nachgetragen, tageskurse, fortschreiben, lage, seite, cotgrid, PAARE } from './lauf.mjs';
 
 const kopf = '"Market","As of Date in Form YYYY-MM-DD","CFTC Contract Market Code","Noncommercial Positions-Long (All)","Noncommercial Positions-Short (All)"';
 assert.deepEqual(cotZeilen(`${kopf}\n"EURO, FX",2020-01-07,099741, 5, 8\n"YEN",2020-01-07,097741,9,1\n"X",2020-01-07,111111,1,1\n`),
@@ -82,4 +82,17 @@ assert.deepEqual(tageskurse({ 'Time Series FX (Daily)': { '2026-12-27': { '2. hi
 assert.throws(() => tageskurse({ Information: 'limit' })); assert.throws(() => tageskurse({ 'Time Series FX (Daily)': { '2026-12-24': { '2. high': '1', '3. low': '1.1', '4. close': '1' } } }));
 const jung = Object.fromEntries(PAARE.map(p => [p.paar, new Date().toISOString().slice(0, 10)])), alt = Object.fromEntries(PAARE.map(p => [p.paar, '2026-01-02']));
 assert.ok(html.includes('Neue kommen nicht automatisch dazu') && seite(cot, [ezb], [], { ...anfang, geprueftBis: jung, auto: true }).includes('kommen automatisch dazu') && seite(cot, [ezb], [], { ...anfang, geprueftBis: alt, auto: true }).includes('ist gerade ausgefallen'));
+// CotGrid: eigene Ansicht, eigene Signale, nur EUR/USD
+assert.deepEqual(anfang.cotgrid.signale['EUR/USD'].map(x => x.datum + x.dir).join(' '), '2003-12-17-1 2010-05-281 2011-04-08-1 2012-06-081 2013-02-01-1 2015-04-091 2018-01-16-1 2022-05-101 2025-06-27-1');
+assert.equal(html.split('CotGrid handelt nur EUR/USD.').length, 7); assert.ok(html.includes('Signal vom 27.06.2025 bei') && html.includes('>Unsere Berechnung</button>'));
+const cg = (steigung, cotNeu, dir) => { // 400 Tage gleichmaessig, COT aendert sich in 13 Wochen um cotNeu
+  const start = steigung > 0 ? 1 : 1.5, d = i => new Date(Date.parse(tagX(69)) - (400 - i) * 864e5).toISOString().slice(0, 10), v = Array.from({ length: 400 }, (_, i) => ({ datum: d(i), USD: start + steigung * i }));
+  const k = v.filter(e => new Date(e.datum).getUTCDay() % 6).slice(-85).map(({ datum, USD: c }, i) => ({ datum, h: c + 0.0001, l: c - 0.0001, c: steigung < 0 && i > 80 ? c + 0.0005 * (i - 80) : c }));
+  for (const x of k) { x.h = Math.max(x.h, x.c); }
+  const r = Array.from({ length: 30 }, (_, i) => ({ datum: new Date(Date.parse(tagX(62)) - (29 - i) * 7 * 864e5).toISOString().slice(0, 10), netto: cotNeu / 13 * i }));
+  const s = { geprueftBis: { 'EUR/USD': k.at(-3).datum }, woche: { nr: 0, c: k[0].c, auf: steigung > 0 ? 1 : 0, ab: steigung > 0 ? 0 : 1 }, signale: { 'EUR/USD': [{ datum: '2025-01-01', dir, kurs: 1, tief: ['2025-01-01', 0.1], hoch: ['2025-01-01', 9], bis: null }] } };
+  cotgrid(s, r, k, '2099-01-01', v); return s.signale['EUR/USD'].slice(1).map(x => x.dir).join();
+};
+assert.equal(cg(0.0005, 13, 1), '-1'); assert.equal(cg(0.0005, -13, 1), ''); assert.equal(cg(0.0005, 13, -1), '');
+assert.equal(cg(-0.0006, -30001, -1), '1'); assert.equal(cg(-0.0006, -29000, -1), ''); assert.equal(cg(-0.0003, -30001, -1), '');
 console.log('Alle Tests bestanden');

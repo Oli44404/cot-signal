@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.seite.outputs.page_url }}
+      url: ${{ steps.seite.outputs.page_url || steps.nochmal.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - run: node test.mjs
@@ -27,6 +27,13 @@ jobs:
         with:
           path: seite
       - id: seite
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub findet die fertige Seite manchmal nicht sofort: nach einer Minute noch einmal.
+      - if: steps.seite.outcome == 'failure'
+        run: sleep 60
+      - id: nochmal
+        if: steps.seite.outcome == 'failure'
         uses: actions/deploy-pages@v4
       # Der Commit haelt den Zeitplan aktiv: GitHub schaltet ihn nach 60 Tagen ohne Aenderung ab.
       - run: |

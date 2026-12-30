@@ -70,13 +70,20 @@ async function hole(url) {
 
 async function ladeCot() {
   const jahr = new Date().getUTCFullYear(), alle = [];
+  let kopf;
   const zips = await Promise.all([3, 2, 1, 0].map(v => hole(`https://www.cftc.gov/files/dea/history/deacot${jahr - v}.zip`)));
   for (const zip of zips) {
     if (!zip) continue; // Anfang Januar gibt es die neue Jahresdatei noch nicht
     fs.writeFileSync('cot.zip', zip);
     const [prog, arg] = process.platform === 'win32' ? ['C:/Windows/System32/tar.exe', '-xOf'] : ['unzip', '-p'];
-    alle.push(...cotZeilen(execFileSync(prog, [arg, 'cot.zip'], { maxBuffer: 1e9 }).toString('latin1')));
+    const csv = execFileSync(prog, [arg, 'cot.zip'], { maxBuffer: 1e9 }).toString('latin1');
+    kopf = csv.split(/\r?\n/, 1)[0];
+    alle.push(...cotZeilen(csv));
   }
+  try { // der neueste Report einzeln, falls die Jahresdatei hinterherhinkt: gleiche Spalten, aber ohne Kopfzeile
+    const neu = cotZeilen(kopf + '\n' + (await hole('https://www.cftc.gov/dea/newcot/deafut.txt?t=' + Date.now())).toString('latin1'));
+    alle.push(...neu.filter(r => !alle.some(a => a.code === r.code && a.datum === r.datum)));
+  } catch (e) { console.log('::warning::Neuester COT-Report nicht einzeln lesbar: ' + e.message); }
   alle.sort((a, b) => a.datum < b.datum ? -1 : 1);
   const cot = Object.fromEntries(PAARE.map(p => [p.code, alle.filter(r => r.code === p.code)]));
   for (const p of PAARE) if (cot[p.code].length < 12) throw Error('Zu wenige COT-Reports fuer ' + p.paar);
@@ -300,7 +307,9 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 </section>`;
 }
 
-const UPDATE = `<details><summary><strong>Update vom 28.12.2026:</strong> Zwei Ansichten zum Wischen</summary><ul>
+const UPDATE = `<details><summary><strong>Update vom 30.12.2026:</strong> COT-Report kommt schneller</summary><ul>
+<li>Neue COT-Daten stehen jetzt meist wenige Minuten nach der Veröffentlichung auf der Seite, also gegen 21:30 bis 22:00 Uhr. Vorher war es oft erst nach Mitternacht.</li></ul></details>
+<details><summary><strong>Update vom 28.12.2026:</strong> Zwei Ansichten zum Wischen</summary><ul>
 <li>Unter dem Live-Chart gibt es jetzt zwei Ansichten: „So handelt CotGrid“ und „Unsere Berechnung“. Zum Wechseln zur Seite wischen oder oben auf den Namen tippen.</li>
 <li>Beide haben verschiedene Regeln. Deshalb kann die eine Sell zeigen und die andere Long.</li></ul></details>
 <details><summary><strong>Update vom 26.12.2026:</strong> Was ist neu?</summary><ul>

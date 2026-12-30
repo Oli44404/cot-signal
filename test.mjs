@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { cotZeilen, ezbKurse, schnitt, zinsZeilen, nachgetragen, tageskurse, fortschreiben, lage, seite, cotgrid, PAARE } from './lauf.mjs';
+import { pause, stichtag, aufSeite } from './warte.mjs';
 
 const kopf = '"Market","As of Date in Form YYYY-MM-DD","CFTC Contract Market Code","Noncommercial Positions-Long (All)","Noncommercial Positions-Short (All)"';
 assert.deepEqual(cotZeilen(`${kopf}\n"EURO, FX",2020-01-07,099741, 5, 8\n"YEN",2020-01-07,097741,9,1\n"X",2020-01-07,111111,1,1\n`),
@@ -95,4 +96,8 @@ const cg = (steigung, cotNeu, dir) => { // 400 Tage gleichmaessig, COT aendert s
 };
 assert.equal(cg(0.0005, 13, 1), '-1'); assert.equal(cg(0.0005, -13, 1), ''); assert.equal(cg(0.0005, 13, -1), '');
 assert.equal(cg(-0.0006, -30001, -1), '1'); assert.equal(cg(-0.0006, -29000, -1), ''); assert.equal(cg(-0.0003, -30001, -1), '');
+// Warten auf den COT-Report: Winter- und Sommerzeit, danach und nachts nicht warten
+assert.equal(pause(new Date('2026-12-30T17:47:00Z')), 158 * 60e3); assert.equal(pause(new Date('2027-07-07T17:47:00Z')), 98 * 60e3);
+assert.equal(pause(new Date('2026-12-30T20:40:00Z')), 0); assert.equal(pause(new Date('2026-12-31T06:00:00Z')), 0);
+assert.equal(stichtag('"EURO FX",261221,2026-12-21,099741,CME'), '2026-12-21'); assert.equal(aufSeite(html), '2026-01-09');
 console.log('Alle Tests bestanden');

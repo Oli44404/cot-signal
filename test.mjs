@@ -5,7 +5,7 @@ import { pause, stichtag, aufSeite } from './warte.mjs';
 
 const kopf = '"Market","As of Date in Form YYYY-MM-DD","CFTC Contract Market Code","Noncommercial Positions-Long (All)","Noncommercial Positions-Short (All)"';
 assert.deepEqual(cotZeilen(`${kopf}\n"EURO, FX",2020-01-07,099741, 5, 8\n"YEN",2020-01-07,097741,9,1\n"X",2020-01-07,111111,1,1\n`),
-  [{ code: '099741', datum: '2020-01-07', netto: -3 }, { code: '097741', datum: '2020-01-07', netto: 8 }]);
+  [{ code: '099741', datum: '2020-01-07', long: 5, sell: 8, netto: -3 }, { code: '097741', datum: '2020-01-07', long: 9, sell: 1, netto: 8 }]);
 assert.throws(() => cotZeilen('"A","B"\n'));
 
 const e = { USD: 1.1, GBP: 0.88, JPY: 165, CHF: 0.99, CAD: 1.54, AUD: 1.76, NZD: 2.2 };
@@ -15,9 +15,12 @@ assert.equal(rest.length, 0);
 assert.deepEqual(ezb, { datum: '2026-01-02', ...e }); // 05.01. ist unvollstaendig
 assert.deepEqual(PAARE.map(p => Number(p.kurs(ezb).toFixed(4))), [1.1, 1.25, 150, 0.9, 1.4, 0.625, 0.5]);
 
-const cot = Object.fromEntries(PAARE.map(p => [p.code, Array.from({ length: 9 }, (_, i) => ({ datum: `2026-01-0${i + 1}`, netto: -100000 - i }))]));
+const cot = Object.fromEntries(PAARE.map(p => [p.code, Array.from({ length: 9 }, (_, i) => ({ datum: `2026-01-0${i + 1}`, long: 50000, sell: 150000 + i, netto: -100000 - i }))]));
 const html = seite(cot, [{ ...ezb, USD: 1.1014, JPY: 165.21 }]);
 assert.ok(html.includes('−100.008') && html.includes('1,1000') && html.includes('14 Pips vom EZB-Kurs 1,1014') && html.includes('150,00'));
+// COT-Report: neuester zuerst, sechs Zeilen je Paar, Aenderung zum Report davor
+assert.equal(html.split('Netto Sell: 100.008</span> Kontrakte').length, 8); assert.equal(html.split('<td>50.000</td><td>150.00').length, 1 + 7 * 6);
+assert.ok(html.includes('<td>09.01.2026</td><td>50.000</td><td>150.008</td><td><strong>−100.008</strong></td><td>−1</td>'));
 // Durchschnitt: zweiter Report der Woche zaehlt nicht mit
 const w = [[1, '2026-12-08'], [2, '2026-12-14'], [6, '2026-12-16'], [99, '2026-12-21']].map(([netto, datum]) => ({ datum, netto }));
 assert.equal(schnitt(w, 2), 3.5); assert.equal(schnitt(w, 1, 1), 1);

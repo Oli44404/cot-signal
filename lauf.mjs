@@ -24,7 +24,7 @@ export function cotZeilen(csv) {
   const lang = spalte('Noncommercial Positions-Long (All)'), kurz = spalte('Noncommercial Positions-Short (All)');
   const codes = PAARE.map(p => p.code);
   return zeilen.filter(z => codes.some(c => z.includes(c))).map(feld).filter(f => codes.includes(f[code])).map(f => {
-    const r = { code: f[code], datum: f[datum], netto: Number(f[lang]) - Number(f[kurz]) };
+    const r = { code: f[code], datum: f[datum], long: Number(f[lang]), sell: Number(f[kurz]), netto: Number(f[lang]) - Number(f[kurz]) };
     if (!/^\d{4}-\d\d-\d\d$/.test(r.datum) || !Number.isFinite(r.netto)) throw Error('COT-Zeile unlesbar: ' + f.slice(0, 4));
     return r;
   });
@@ -283,6 +283,16 @@ const EUR_TEIL = zinsen => `<h3>Zinsdifferenz (DE02Y − US02Y)</h3>
 ${zinsen.length > 1 ? tabelle(['Tag', 'Deutschland', 'USA', 'Differenz', 'zum Vortag'], zinsen.slice(1).map((z, i) => { const v = Math.round((z.diff - zinsen[i].diff) * 100) / 100; return [de(z.datum), komma(z.de, 2) + ' %', komma(z.us, 2) + ' %', '<strong>' + komma(z.diff, 2).replace('-', '−') + '</strong>', v > 0 ? 'steigt (+' + komma(v, 2) + ')' : v < 0 ? 'fällt (−' + komma(-v, 2) + ')' : 'gleich']; }).reverse()) : '<p>Die Zinsdaten sind gerade nicht abrufbar.</p>'}
 `;
 
+// COT-Report ueber den Ansichten: Long, Sell und Netto der grossen Spekulanten ("Non-Commercial" im CFTC-Report)
+function cotteil(p, reports) {
+  const plus = x => (x > 0 ? '+' : '') + zahl(x), r = reports.at(-1), l = reports.slice(-7);
+  return `<section data-paar="${p.paar}"${p.paar === 'EUR/USD' ? '' : ' hidden'}>
+<h2>COT-Report: ${p.name}</h2>
+<p>Große Spekulanten, Stand ${de(r.datum)}:<br><span class="gross">${r.netto < 0 ? '<span class="sell">▼</span> Netto Sell' : '<span class="long">▲</span> Netto Long'}: ${zahl(Math.abs(r.netto))}</span> Kontrakte</p>
+${tabelle(['Stand', 'Long', 'Sell', 'Netto', 'Änderung'], l.slice(1).map((x, i) => [de(x.datum), zahl(x.long), zahl(x.sell), `<strong>${plus(x.netto)}</strong>`, plus(x.netto - l[i].netto)]).reverse())}
+<p><small>Netto = Long minus Sell. Minus heißt: Die großen Spekulanten halten mehr Sell als Long. Änderung: Netto gegenüber dem Report davor.${p.umgekehrt ? ` Die Zahlen gelten für die Währung ${p.name}, nicht für den US-Dollar.` : ''} Im <a href="https://www.cftc.gov/dea/futures/deacmesf.htm" rel="noopener" target="_blank">Original-Report der CFTC</a> heißen sie „Non-Commercial“.</small></p>
+</section>`;
+}
 function abschnitt(p, cot, verlauf, zinsen, stand) {
   const ezb = verlauf.at(-1);
   const reports = cot[p.code], r = reports.at(-1), pip = p.pip ?? 0.0001, n = p.pip ? 2 : 4, kurs = p.kurs(ezb), marke = Math.round(kurs / (250 * pip)) * 250 * pip;
@@ -307,7 +317,8 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}
 </section>`;
 }
 
-const UPDATE = `<details><summary><strong>Update vom 30.12.2026:</strong> COT-Report kommt schneller</summary><ul>
+const UPDATE = `<details><summary><strong>Update vom 30.12.2026:</strong> COT-Report sichtbar und schneller</summary><ul>
+<li>Neu unter dem Live-Chart: der COT-Report mit Long, Sell und Netto der großen Spekulanten, dazu die letzten sechs Reports. Das gibt es für alle sieben Paare.</li>
 <li>Neue COT-Daten stehen jetzt meist wenige Minuten nach der Veröffentlichung auf der Seite, also gegen 21:30 bis 22:00 Uhr. Vorher war es oft erst nach Mitternacht.</li></ul></details>
 <details><summary><strong>Update vom 28.12.2026:</strong> Zwei Ansichten zum Wischen</summary><ul>
 <li>Unter dem Live-Chart gibt es jetzt zwei Ansichten: „So handelt CotGrid“ und „Unsere Berechnung“. Zum Wechseln zur Seite wischen oder oben auf den Namen tippen.</li>
@@ -344,6 +355,7 @@ ${UPDATE}
 <p><label for="paar">Währungspaar: </label><select id="paar" autocomplete="off">${PAARE.map(p => `<option>${p.paar}</option>`).join('')}</select></p>
 <div id="chart"></div>
 <p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
+${PAARE.map(p => cotteil(p, cot[p.code])).join('\n')}
 <div class="tabs"><button type="button" aria-pressed="true">So handelt CotGrid</button><button type="button" aria-pressed="false">Unsere Berechnung</button></div>
 <p><small>Zum Wechseln tippen oder zur Seite wischen. Beide haben verschiedene Regeln und können deshalb verschiedene Richtungen zeigen.</small></p>
 <div id="ansichten"><div>

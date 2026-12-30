@@ -3,15 +3,27 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 17 * * 1-5" # nach dem EZB-Kurs
-    - cron: "17 22 * * 3,5" # nach dem COT-Report
+    - cron: "47 17 * * 1,3,5" # wartet auf den COT-Report um 15:30 Uhr New York (montags nur nach Feiertagen)
+    - cron: "17 22 * * 3,5" # Nachlauf, falls das Warten nicht geklappt hat
     - cron: "17 6 * * 2-6" # prueft den fertigen Vortag auf neue Signale, samstags auch Nachlauf fuer die COT-Datei
 permissions:
   contents: write
   pages: write
   id-token: write
-concurrency: cot
 jobs:
+  warten:
+    if: github.event.schedule == '47 17 * * 1,3,5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: node warte.mjs
   seite:
+    needs: warten
+    if: ${{ !cancelled() }} # auch ohne Warten und wenn das Warten scheitert
+    concurrency: cot # erst hier, sonst haelt das Warten die anderen Laeufe auf
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -19,6 +31,8 @@ jobs:
       url: ${{ steps.seite.outputs.page_url || steps.nochmal.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # der Stand von jetzt, nicht der vom Start des Wartens
       - run: node test.mjs
       - run: node lauf.mjs
         env:

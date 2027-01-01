@@ -246,15 +246,15 @@ function signalbild(l, p) { // Chart und Tabelle, gleich in beiden Ansichten
 ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [...l].reverse().map(x => [de(x.datum), richtung(x), komma(x.kurs, n), punkt(x.tief), punkt(x.hoch)]))}`;
 }
 
-// Ansicht "Analyse mit CotGrid": Einstellungen wie in CotGrid.mq5, Variante 1
+// Ansicht "Analyse nach HRS": Einstellungen wie in CotGrid.mq5, Variante 1
 function cotgridteil(verlauf, stand) {
   const p = PAARE[0], l = nachgetragen(stand.cotgrid, p, verlauf), x = l.at(-1), w = stand.cotgrid.werte, name = d => d > 0 ? 'Long' : 'Sell';
   return `<section data-paar="${p.paar}">
-<h2>Analyse mit CotGrid: ${p.paar}</h2>
-<p>CotGrid ist das Programm in MetaTrader 5. Es läuft auf einem <strong>Demokonto</strong> und handelt von selbst.</p>
+<h2>Analyse nach HRS: ${p.paar}</h2>
+<p>Nach diesen Regeln handelt das Programm CotGrid in MetaTrader 5 von selbst, auf einem <strong>Demokonto</strong>.</p>
 <p>Richtung jetzt: <span class="gross">${richtung(x)}</span><br>Signal vom ${de(x.datum)} bei ${komma(x.kurs, 4)}. EZB-Kurs vom ${de(verlauf.at(-1).datum)}: ${komma(p.kurs(verlauf.at(-1)), 4)}, das sind ${zahl(Math.abs(p.kurs(verlauf.at(-1)) - x.kurs) * 1e4)} Pips in die ${(p.kurs(verlauf.at(-1)) - x.kurs) * x.dir >= 0 ? 'richtige' : 'falsche'} Richtung.</p>
-<h3>Die Parameter von CotGrid heute</h3>
-${w ? `<p>Für einen Wechsel auf ${name(-x.dir)} sind <strong>${erfuellt(w, -x.dir)} von 4</strong> Bedingungen erfüllt. ${erfuellt(w, -x.dir) === 4 ? 'Damit dreht die Richtung.' : `Es müssen alle vier am selben Tag sein. CotGrid handelt also weiter <strong>${name(x.dir)}</strong>.`}</p>
+<h3>Die Parameter nach HRS heute</h3>
+${w ? `<p>Für einen Wechsel auf ${name(-x.dir)} sind <strong>${erfuellt(w, -x.dir)} von 4</strong> Bedingungen erfüllt. ${erfuellt(w, -x.dir) === 4 ? 'Damit dreht die Richtung.' : `Es müssen alle vier am selben Tag sein. Das Programm handelt also weiter <strong>${name(x.dir)}</strong>.`}</p>
 ${tabelle(['Für', 'Bedingung', 'Jetzt', 'Erfüllt'], [-x.dir, x.dir].flatMap(d => BEDINGUNGEN.filter(b => b[0] === d).map(b => [richtung({ dir: d }), b[1], b[2](w), b[3](w) ? '<strong>Ja</strong>' : 'Nein'])))}
 <p><small>Stand: Tagesschluss vom ${de(w.datum)}. Der Wochen-RSI zählt nur fertige Wochen, der COT nur Reports mit Stand Mittwoch. Die Bedingungen für ${name(x.dir)} mussten nur am Tag des Signals erfüllt sein, nicht jeden Tag.</small></p>` : '<p>Die Werte kommen mit der nächsten Prüfung.</p>'}
 <h3>So handelt das Programm</h3>
@@ -266,14 +266,14 @@ ${tabelle(['Einstellung', 'So macht es das Programm'], [
     ['Stop Loss', 'Keiner. Bei einem langen Lauf in die falsche Richtung wächst das Minus.'],
     ['Grenze', 'Höchstens 15 Stufen gegen die Richtung'],
     ['Neues Signal', 'Neue Trades in die neue Richtung. Alte Trades bleiben bis zu ihrem Take Profit offen.']])}
-<h3>Signale von CotGrid seit 2003</h3>
+<h3>Signale nach HRS seit 2003</h3>
 ${signalbild(l, p)}
 <p>Regel: Alle Bedingungen einer Seite müssen am selben Tag erfüllt sein. Danach zählt erst wieder die andere Richtung.${l.some(s => s.tief[2] || s.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
 ${warnung(l, p)}
 <p>Diese Regel wurde nachträglich an den alten Kursen ausgesucht. Ob sie in Zukunft passt, ist offen.</p>
 <p>Die Seite rechnet die Regel selbst nach und ist nicht mit dem Demokonto verbunden. Offene Trades und Gewinn stehen in der MetaTrader-App. ${pruefhinweis({ auto: stand.auto }, stand.cotgrid.geprueftBis[p.paar])}</p>
 </section>
-${PAARE.slice(1).map(q => `<section data-paar="${q.paar}" hidden><h2>Analyse mit CotGrid: ${q.paar}</h2><p>CotGrid handelt nur EUR/USD. Für ${q.paar} gibt es nur die neutrale Analyse.</p></section>`).join('\n')}`;
+${PAARE.slice(1).map(q => `<section data-paar="${q.paar}" hidden><h2>Analyse nach HRS: ${q.paar}</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für ${q.paar} gibt es nur die neutrale Analyse.</p></section>`).join('\n')}`;
 }
 
 const EUR_TEIL = zinsen => `<h3>Zinsdifferenz (DE02Y − US02Y)</h3>
@@ -334,7 +334,9 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}<p><small>Der Text entsteht bei j
 </section>`;
 }
 
-const UPDATE = `<details><summary><strong>Update vom 31.12.2026:</strong> Zwei Analysen</summary><ul>
+const UPDATE = `<details><summary><strong>Update vom 01.01.2027:</strong> Neuer Name</summary><ul>
+<li>„Analyse mit CotGrid“ heißt jetzt „Analyse nach HRS“. Regeln und Werte sind gleich geblieben.</li></ul></details>
+<details><summary><strong>Update vom 31.12.2026:</strong> Zwei Analysen</summary><ul>
 <li>„Analyse mit CotGrid“ zeigt jetzt jeden Parameter mit dem Wert von heute. So sieht man, wie weit ein Wechsel der Richtung noch weg ist.</li>
 <li>„Neutrale Analyse“ ist neu und benutzt keine Parameter von uns: Trend, große Spekulanten, wichtige Marken und Zeichen für einen Boden.</li>
 <li>Die frühere Ansicht „Unsere Berechnung“ mit den eigenen Long- und Sell-Signalen wird nicht mehr gezeigt.</li></ul></details>
@@ -377,8 +379,8 @@ ${UPDATE}
 <div id="chart"></div>
 <p><small>Live-Chart: <a href="https://de.tradingview.com/" rel="noopener" target="_blank">TradingView</a>. Unter dem Kurs steht der Tages-RSI (14): violett ist der RSI, gelb nur sein Durchschnitt. Der Kurs beim eigenen Broker kann leicht abweichen.</small></p>
 ${PAARE.map(p => cotteil(p, cot[p.code])).join('\n')}
-<div class="tabs"><button type="button" aria-pressed="true">Analyse mit CotGrid</button><button type="button" aria-pressed="false">Neutrale Analyse</button></div>
-<p><small>Zum Wechseln tippen oder zur Seite wischen. Links mit den Parametern von CotGrid, rechts ganz ohne eigene Parameter.</small></p>
+<div class="tabs"><button type="button" aria-pressed="true">Analyse nach HRS</button><button type="button" aria-pressed="false">Neutrale Analyse</button></div>
+<p><small>Zum Wechseln tippen oder zur Seite wischen. Links mit den Parametern nach HRS, rechts ganz ohne eigene Parameter.</small></p>
 <div id="ansichten"><div>
 ${cotgridteil(verlauf, stand)}
 </div><div>

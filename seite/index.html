@@ -11,6 +11,8 @@ select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}deta
 .warn{border:2px solid #c60;border-radius:.5rem;padding:.75rem}</style></head><body>
 <h1>Forex Info</h1>
 <p>Diese Seite zeigt Daten, <strong>kein Handelssignal</strong>. Sie aktualisiert sich von selbst.</p>
+<details><summary><strong>Update vom 01.01.2027:</strong> Neuer Name</summary><ul>
+<li>„Analyse mit CotGrid“ heißt jetzt „Analyse nach HRS“. Regeln und Werte sind gleich geblieben.</li></ul></details>
 <details><summary><strong>Update vom 31.12.2026:</strong> Zwei Analysen</summary><ul>
 <li>„Analyse mit CotGrid“ zeigt jetzt jeden Parameter mit dem Wert von heute. So sieht man, wie weit ein Wechsel der Richtung noch weg ist.</li>
 <li>„Neutrale Analyse“ ist neu und benutzt keine Parameter von uns: Trend, große Spekulanten, wichtige Marken und Zeichen für einen Boden.</li>
@@ -76,20 +78,20 @@ select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}deta
 <div class="breit"><table><thead><tr><th scope="col">Stand</th><th scope="col">Long</th><th scope="col">Sell</th><th scope="col">Netto</th><th scope="col">Änderung</th></tr></thead><tbody><tr><td>28.12.2026</td><td>28.477</td><td>72.001</td><td><strong>−43.524</strong></td><td>+1.497</td></tr><tr><td>21.12.2026</td><td>24.425</td><td>69.446</td><td><strong>−45.021</strong></td><td>+890</td></tr><tr><td>16.12.2026</td><td>26.094</td><td>72.005</td><td><strong>−45.911</strong></td><td>+362</td></tr><tr><td>14.12.2026</td><td>25.399</td><td>71.672</td><td><strong>−46.273</strong></td><td>+5.796</td></tr><tr><td>08.12.2026</td><td>18.575</td><td>70.644</td><td><strong>−52.069</strong></td><td>+6.689</td></tr><tr><td>01.12.2026</td><td>17.914</td><td>76.672</td><td><strong>−58.758</strong></td><td>+4.456</td></tr></tbody></table></div>
 <p><small>Netto = Long minus Sell. Minus heißt: Die großen Spekulanten halten mehr Sell als Long. Änderung: Netto gegenüber dem Report davor. Im <a href="https://www.cftc.gov/dea/futures/deacmesf.htm" rel="noopener" target="_blank">Original-Report der CFTC</a> heißen sie „Non-Commercial“.</small></p>
 </section>
-<div class="tabs"><button type="button" aria-pressed="true">Analyse mit CotGrid</button><button type="button" aria-pressed="false">Neutrale Analyse</button></div>
-<p><small>Zum Wechseln tippen oder zur Seite wischen. Links mit den Parametern von CotGrid, rechts ganz ohne eigene Parameter.</small></p>
+<div class="tabs"><button type="button" aria-pressed="true">Analyse nach HRS</button><button type="button" aria-pressed="false">Neutrale Analyse</button></div>
+<p><small>Zum Wechseln tippen oder zur Seite wischen. Links mit den Parametern nach HRS, rechts ganz ohne eigene Parameter.</small></p>
 <div id="ansichten"><div>
 <section data-paar="EUR/USD">
-<h2>Analyse mit CotGrid: EUR/USD</h2>
-<p>CotGrid ist das Programm in MetaTrader 5. Es läuft auf einem <strong>Demokonto</strong> und handelt von selbst.</p>
+<h2>Analyse nach HRS: EUR/USD</h2>
+<p>Nach diesen Regeln handelt das Programm CotGrid in MetaTrader 5 von selbst, auf einem <strong>Demokonto</strong>.</p>
 <p>Richtung jetzt: <span class="gross"><span class="sell">▼</span> Sell</span><br>Signal vom 27.06.2025 bei 1,1716. EZB-Kurs vom 31.12.2026: 1,0585, das sind 1.131 Pips in die richtige Richtung.</p>
-<h3>Die Parameter von CotGrid heute</h3>
-<p>Für einen Wechsel auf Long sind <strong>2 von 4</strong> Bedingungen erfüllt. Es müssen alle vier am selben Tag sein. CotGrid handelt also weiter <strong>Sell</strong>.</p>
+<h3>Die Parameter nach HRS heute</h3>
+<p>Für einen Wechsel auf Long sind <strong>2 von 4</strong> Bedingungen erfüllt. Es müssen alle vier am selben Tag sein. Das Programm handelt also weiter <strong>Sell</strong>.</p>
 <div class="breit"><table><thead><tr><th scope="col">Für</th><th scope="col">Bedingung</th><th scope="col">Jetzt</th><th scope="col">Erfüllt</th></tr></thead><tbody><tr><td><span class="long">▲</span> Long</td><td>RSI(14) am Tag bis 40</td><td>25,7</td><td><strong>Ja</strong></td></tr><tr><td><span class="long">▲</span> Long</td><td>Kurs mindestens 12 % tiefer als vor einem Jahr</td><td>−9,9 %</td><td>Nein</td></tr><tr><td><span class="long">▲</span> Long</td><td>MACD-Histogramm über 0</td><td>−4,0 Pips</td><td>Nein</td></tr><tr><td><span class="long">▲</span> Long</td><td>COT in 13 Wochen um mindestens 30.000 gefallen</td><td>−53.301</td><td><strong>Ja</strong></td></tr><tr><td><span class="sell">▼</span> Sell</td><td>RSI(7) am Tag ab 80</td><td>19,2</td><td>Nein</td></tr><tr><td><span class="sell">▼</span> Sell</td><td>RSI(14) in der Woche ab 65</td><td>21,1</td><td>Nein</td></tr><tr><td><span class="sell">▼</span> Sell</td><td>Stochastik (14, 3) ab 90</td><td>1,6</td><td>Nein</td></tr><tr><td><span class="sell">▼</span> Sell</td><td>COT nicht niedriger als vor 13 Wochen</td><td>−53.301</td><td>Nein</td></tr></tbody></table></div>
 <p><small>Stand: Tagesschluss vom 31.12.2026. Der Wochen-RSI zählt nur fertige Wochen, der COT nur Reports mit Stand Mittwoch. Die Bedingungen für Sell mussten nur am Tag des Signals erfüllt sein, nicht jeden Tag.</small></p>
 <h3>So handelt das Programm</h3>
 <div class="breit"><table><thead><tr><th scope="col">Einstellung</th><th scope="col">So macht es das Programm</th></tr></thead><tbody><tr><td>Trades</td><td>Nur Sell, bis ein Long-Signal kommt</td></tr><tr><td>Größe</td><td>0,1 Lot je Trade</td></tr><tr><td>Abstand</td><td>Alle 9,4 Pips ein Trade</td></tr><tr><td>Take Profit</td><td>9,4 Pips bei jedem Trade</td></tr><tr><td>Stop Loss</td><td>Keiner. Bei einem langen Lauf in die falsche Richtung wächst das Minus.</td></tr><tr><td>Grenze</td><td>Höchstens 15 Stufen gegen die Richtung</td></tr><tr><td>Neues Signal</td><td>Neue Trades in die neue Richtung. Alte Trades bleiben bis zu ihrem Take Profit offen.</td></tr></tbody></table></div>
-<h3>Signale von CotGrid seit 2003</h3>
+<h3>Signale nach HRS seit 2003</h3>
 <p class="legende"><span class="long">▲</span> Long &nbsp; <span class="sell">▼</span> Sell &nbsp; ○ Tief oder Hoch bis zum nächsten Signal</p>
 <div class="verlauf"></div>
 <div class="breit"><table><thead><tr><th scope="col">Datum</th><th scope="col">Signal</th><th scope="col">Kurs</th><th scope="col">Tiefpunkt danach</th><th scope="col">Hochpunkt danach</th></tr></thead><tbody><tr><td>27.06.2025</td><td><span class="sell">▼</span> Sell</td><td>1,1716</td><td>31.12.2026<br>1,0535</td><td>27.01.2026<br>1,2082</td></tr><tr><td>10.05.2022</td><td><span class="long">▲</span> Long</td><td>1,0533</td><td>28.09.2022<br>0,9536</td><td>27.06.2025<br>1,1754</td></tr><tr><td>16.01.2018</td><td><span class="sell">▼</span> Sell</td><td>1,2271</td><td>28.04.2022<br>1,0471</td><td>16.02.2018<br>1,2555</td></tr><tr><td>09.04.2015</td><td><span class="long">▲</span> Long</td><td>1,0664</td><td>03.01.2017<br>1,0341</td><td>15.01.2018<br>1,2296</td></tr><tr><td>01.02.2013</td><td><span class="sell">▼</span> Sell</td><td>1,3640</td><td>13.03.2015<br>1,0462</td><td>08.05.2014<br>1,3993</td></tr><tr><td>08.06.2012</td><td><span class="long">▲</span> Long</td><td>1,2516</td><td>24.07.2012<br>1,2041</td><td>01.02.2013<br>1,3710</td></tr><tr><td>08.04.2011</td><td><span class="sell">▼</span> Sell</td><td>1,4483</td><td>01.06.2012<br>1,2288</td><td>04.05.2011<br>1,4939</td></tr><tr><td>28.05.2010</td><td><span class="long">▲</span> Long</td><td>1,2271</td><td>07.06.2010<br>1,1875</td><td>08.04.2011<br>1,4487</td></tr><tr><td>17.12.2003</td><td><span class="sell">▼</span> Sell</td><td>1,2403</td><td>15.11.2005<br>1,1641</td><td>15.07.2008<br>1,6041</td></tr></tbody></table></div>
@@ -98,12 +100,12 @@ select{font:inherit;font-weight:700;padding:.5rem .75rem;min-height:2.75rem}deta
 <p>Diese Regel wurde nachträglich an den alten Kursen ausgesucht. Ob sie in Zukunft passt, ist offen.</p>
 <p>Die Seite rechnet die Regel selbst nach und ist nicht mit dem Demokonto verbunden. Offene Trades und Gewinn stehen in der MetaTrader-App. Signale geprüft bis 31.12.2026. Neue Signale kommen automatisch dazu, meist am nächsten Morgen.</p>
 </section>
-<section data-paar="GBP/USD" hidden><h2>Analyse mit CotGrid: GBP/USD</h2><p>CotGrid handelt nur EUR/USD. Für GBP/USD gibt es nur die neutrale Analyse.</p></section>
-<section data-paar="USD/JPY" hidden><h2>Analyse mit CotGrid: USD/JPY</h2><p>CotGrid handelt nur EUR/USD. Für USD/JPY gibt es nur die neutrale Analyse.</p></section>
-<section data-paar="USD/CHF" hidden><h2>Analyse mit CotGrid: USD/CHF</h2><p>CotGrid handelt nur EUR/USD. Für USD/CHF gibt es nur die neutrale Analyse.</p></section>
-<section data-paar="USD/CAD" hidden><h2>Analyse mit CotGrid: USD/CAD</h2><p>CotGrid handelt nur EUR/USD. Für USD/CAD gibt es nur die neutrale Analyse.</p></section>
-<section data-paar="AUD/USD" hidden><h2>Analyse mit CotGrid: AUD/USD</h2><p>CotGrid handelt nur EUR/USD. Für AUD/USD gibt es nur die neutrale Analyse.</p></section>
-<section data-paar="NZD/USD" hidden><h2>Analyse mit CotGrid: NZD/USD</h2><p>CotGrid handelt nur EUR/USD. Für NZD/USD gibt es nur die neutrale Analyse.</p></section>
+<section data-paar="GBP/USD" hidden><h2>Analyse nach HRS: GBP/USD</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für GBP/USD gibt es nur die neutrale Analyse.</p></section>
+<section data-paar="USD/JPY" hidden><h2>Analyse nach HRS: USD/JPY</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für USD/JPY gibt es nur die neutrale Analyse.</p></section>
+<section data-paar="USD/CHF" hidden><h2>Analyse nach HRS: USD/CHF</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für USD/CHF gibt es nur die neutrale Analyse.</p></section>
+<section data-paar="USD/CAD" hidden><h2>Analyse nach HRS: USD/CAD</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für USD/CAD gibt es nur die neutrale Analyse.</p></section>
+<section data-paar="AUD/USD" hidden><h2>Analyse nach HRS: AUD/USD</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für AUD/USD gibt es nur die neutrale Analyse.</p></section>
+<section data-paar="NZD/USD" hidden><h2>Analyse nach HRS: NZD/USD</h2><p>Die Analyse nach HRS gibt es nur für EUR/USD. Für NZD/USD gibt es nur die neutrale Analyse.</p></section>
 </div><div>
 <section data-paar="EUR/USD">
 <h2>Neutrale Analyse: EUR/USD</h2>

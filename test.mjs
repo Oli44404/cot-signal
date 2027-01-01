@@ -92,6 +92,7 @@ assert.ok(html.includes('Neue kommen nicht automatisch dazu') && seite(cot, [ezb
 // CotGrid: eigene Ansicht, eigene Signale, nur EUR/USD
 assert.deepEqual(anfang.cotgrid.signale['EUR/USD'].map(x => x.datum + x.dir).join(' '), '2003-12-17-1 2010-05-281 2011-04-08-1 2012-06-081 2013-02-01-1 2015-04-091 2018-01-16-1 2022-05-101 2025-06-27-1');
 assert.equal(html.split('Die Analyse nach HRS gibt es nur für EUR/USD.').length, 7); assert.ok(html.includes('Signal vom 27.06.2025 bei') && html.includes('>Analyse nach HRS</button>') && html.includes('>Neutrale Analyse</button>') && !html.includes('Unsere Berechnung</button>') && html.includes('nächsten Prüfung'));
+assert.ok(!html.includes('<td>17.12.2003') && !html.includes('"2003-12-17"') && html.includes('<td>28.05.2010') && html.includes('ein Sell vom 17.12.2003. Danach lief der Kurs bis zu 3.638 Pips')); // erstes Signal nur noch als Hinweis
 const mitWerten = (r14, cot2) => seite(cot, [ezb], [], { ...anfang, cotgrid: { ...anfang.cotgrid, werte: { datum: '2026-12-30', r7: 20, r14, rw: 30, stoch: 10, cot: cot2, jahr: 0.9, macd: 0.0001 } } });
 assert.ok(mitWerten(29.3, -5000).includes('<strong>2 von 4</strong>') && mitWerten(29.3, -5000).includes('handelt also weiter <strong>Sell</strong>') && mitWerten(41, -5000).includes('<strong>1 von 4</strong>') && mitWerten(29.3, -5000).includes('<td>−10,0 %</td><td>Nein</td>') && mitWerten(29.3, -5000).includes('<td>1,0 Pips</td><td><strong>Ja</strong></td>'));
 const cg = (steigung, cotNeu, dir) => { // 400 Tage gleichmaessig, COT aendert sich in 13 Wochen um cotNeu

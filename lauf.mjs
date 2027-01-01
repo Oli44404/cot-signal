@@ -235,6 +235,9 @@ export function nachgetragen(stand, p, verlauf) {
   });
 }
 
+// Auf Wunsch nicht gezeigt: das erste Signal (Sell vom 17.12.2003). Im Stand bleibt es, die Regel rechnet unveraendert.
+const WEG = '2003-12-17', gezeigt = (stand, verlauf) => nachgetragen(stand.cotgrid, PAARE[0], verlauf).filter(x => x.datum !== WEG);
+
 const pruefhinweis = (stand, bis) => `Signale geprüft bis ${de(bis)}. ${!stand.auto ? 'Neue kommen nicht automatisch dazu.' : Date.now() - Date.parse(bis) > 6 * 864e5 ? '<strong>Achtung: Die automatische Prüfung ist gerade ausgefallen.</strong>' : 'Neue Signale kommen automatisch dazu, meist am nächsten Morgen.'}`;
 const gegen = (x, p) => Math.round((x.dir > 0 ? x.kurs - x.tief[1] : x.hoch[1] - x.kurs) / (p.pip ?? 0.0001)), schlimmstes = (l, p) => l.reduce((a, b) => gegen(b, p) > gegen(a, p) ? b : a);
 const richtung = x => x.dir > 0 ? '<span class="long">▲</span> Long' : '<span class="sell">▼</span> Sell';
@@ -248,7 +251,7 @@ ${tabelle(['Datum', 'Signal', 'Kurs', 'Tiefpunkt danach', 'Hochpunkt danach'], [
 
 // Ansicht "Analyse nach HRS": Einstellungen wie in CotGrid.mq5, Variante 1
 function cotgridteil(verlauf, stand) {
-  const p = PAARE[0], l = nachgetragen(stand.cotgrid, p, verlauf), x = l.at(-1), w = stand.cotgrid.werte, name = d => d > 0 ? 'Long' : 'Sell';
+  const p = PAARE[0], l = gezeigt(stand, verlauf), weg = stand.cotgrid.signale[p.paar].find(s => s.datum === WEG), x = l.at(-1), w = stand.cotgrid.werte, name = d => d > 0 ? 'Long' : 'Sell';
   return `<section data-paar="${p.paar}">
 <h2>Analyse nach HRS: ${p.paar}</h2>
 <p>Nach diesen Regeln handelt das Programm CotGrid in MetaTrader 5 von selbst, auf einem <strong>Demokonto</strong>.</p>
@@ -266,10 +269,11 @@ ${tabelle(['Einstellung', 'So macht es das Programm'], [
     ['Stop Loss', 'Keiner. Bei einem langen Lauf in die falsche Richtung wächst das Minus.'],
     ['Grenze', 'Höchstens 15 Stufen gegen die Richtung'],
     ['Neues Signal', 'Neue Trades in die neue Richtung. Alte Trades bleiben bis zu ihrem Take Profit offen.']])}
-<h3>Signale nach HRS seit 2003</h3>
+<h3>Signale nach HRS seit 2010</h3>
 ${signalbild(l, p)}
 <p>Regel: Alle Bedingungen einer Seite müssen am selben Tag erfüllt sein. Danach zählt erst wieder die andere Richtung.${l.some(s => s.tief[2] || s.hoch[2]) ? ' * EZB-Tageskurs.' : ''}</p>
 ${warnung(l, p)}
+${weg ? `<p>Nicht gezeigt: das erste Signal der Regel, ein Sell vom ${de(weg.datum)}. Danach lief der Kurs bis zu ${zahl(gegen(weg, p))} Pips in die falsche Richtung.</p>` : ''}
 <p>Diese Regel wurde nachträglich an den alten Kursen ausgesucht. Ob sie in Zukunft passt, ist offen.</p>
 <p>Die Seite rechnet die Regel selbst nach und ist nicht mit dem Demokonto verbunden. Offene Trades und Gewinn stehen in der MetaTrader-App. ${pruefhinweis({ auto: stand.auto }, stand.cotgrid.geprueftBis[p.paar])}</p>
 </section>
@@ -334,8 +338,9 @@ ${p.paar === 'EUR/USD' ? EUR_TEIL(zinsen) : ''}<p><small>Der Text entsteht bei j
 </section>`;
 }
 
-const UPDATE = `<details><summary><strong>Update vom 01.01.2027:</strong> Neuer Name</summary><ul>
-<li>„Analyse mit CotGrid“ heißt jetzt „Analyse nach HRS“. Regeln und Werte sind gleich geblieben.</li></ul></details>
+const UPDATE = `<details><summary><strong>Update vom 01.01.2027:</strong> Neuer Name, ein Signal weniger</summary><ul>
+<li>„Analyse mit CotGrid“ heißt jetzt „Analyse nach HRS“. Regeln und Werte sind gleich geblieben.</li>
+<li>Das erste Signal, der falsche Sell vom 17.12.2003, wird in Chart und Tabelle nicht mehr gezeigt.</li></ul></details>
 <details><summary><strong>Update vom 31.12.2026:</strong> Zwei Analysen</summary><ul>
 <li>„Analyse mit CotGrid“ zeigt jetzt jeden Parameter mit dem Wert von heute. So sieht man, wie weit ein Wechsel der Richtung noch weg ist.</li>
 <li>„Neutrale Analyse“ ist neu und benutzt keine Parameter von uns: Trend, große Spekulanten, wichtige Marken und Zeichen für einen Boden.</li>
@@ -359,7 +364,7 @@ const UPDATE = `<details><summary><strong>Update vom 01.01.2027:</strong> Neuer 
 const woche = d => Math.floor((Date.parse(d) / 864e5 + 3) / 7);
 export function seite(cot, verlauf, zinsen = [], stand = ANFANG) {
   const ezb = verlauf.at(-1), wochen = verlauf.filter((e, i) => i === verlauf.length - 1 || woche(e.datum) !== woche(verlauf[i + 1].datum)); // letzter Kurs je Woche
-  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)) }])), cotgrid: nachgetragen(stand.cotgrid, PAARE[0], verlauf) };
+  const daten = { tage: wochen.map(e => Date.parse(e.datum) / 864e5), paare: Object.fromEntries(PAARE.map(p => [p.paar, { n: p.pip ? 2 : 4, kurse: wochen.map(e => +p.kurs(e).toFixed(p.pip ? 2 : 4)) }])), cotgrid: gezeigt(stand, verlauf) };
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Forex Info"><title>Forex Info</title><style>
